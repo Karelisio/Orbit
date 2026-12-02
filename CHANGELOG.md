@@ -7,6 +7,8 @@ automatiquement cette section sous le numéro de version à chaque release et
 la vide.
 
 ## Non publié
+
+## v1.1.1 — 2026-12-02
 - Prépare l'arrivée d'Orbit 2.0 : le téléphone garde de côté son appairage et le lien Wenn pour que la prochaine grande version les reprenne sans rien ressaisir. Ouvrir cette version une fois suffit.
 
 ## v1.1.0 — 2026-12-02
