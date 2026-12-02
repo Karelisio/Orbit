@@ -7,6 +7,7 @@ automatiquement cette section sous le numéro de version à chaque release et
 la vide.
 
 ## Non publié
+- Prépare l'arrivée d'Orbit 2.0 : le téléphone garde de côté son appairage et le lien Wenn pour que la prochaine grande version les reprenne sans rien ressaisir. Ouvrir cette version une fois suffit.
 
 ## v1.1.0 — 2026-12-02
 - Orbit ne dépend plus de Supabase : les données passent par un serveur dédié, plus rapide et qui fonctionne hors connexion (les modifications partent dès le retour du réseau, et l'autre téléphone est prévenu tout de suite).

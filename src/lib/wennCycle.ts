@@ -1,5 +1,6 @@
 import type { WennSummary } from "./cycleSummary";
 import { lastPushToken } from "./push";
+import { mirrorToNative } from "./nativeHandoff";
 
 /**
  * Lien avec Wenn (lecture seule du cycle) : la titulaire génère dans Wenn →
@@ -38,6 +39,7 @@ function store(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
+    if (key === TOKEN_KEY) mirrorToNative(TOKEN_KEY, value);
   } catch {
     // stockage indisponible
   }

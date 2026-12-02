@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { purgeLocalSpaceData } from "../lib/localData";
+import { mirrorToNative } from "../lib/nativeHandoff";
 
 /**
  * Appareil appairé au Worker Orbit (plus de compte ni de lien magique) : un
@@ -44,6 +45,7 @@ function writeDevice(device: PairedDevice | null): void {
   try {
     if (device) localStorage.setItem(DEVICE_KEY, JSON.stringify(device));
     else localStorage.removeItem(DEVICE_KEY);
+    mirrorToNative(DEVICE_KEY, device ? JSON.stringify(device) : null);
   } catch {
     // stockage indisponible : l'appairage ne survivra pas au redémarrage
   }

@@ -7,6 +7,7 @@ import { ThemeModeProvider } from "./context/ThemeModeContext";
 import { PreferencesProvider } from "./context/PreferencesContext";
 import { applyThemeFromSeedColor, DEFAULT_SEED_COLOR } from "./lib/materialYou";
 import { initDeepLinks } from "./lib/deepLink";
+import { mirrorAllToNative } from "./lib/nativeHandoff";
 import "./styles/global.css";
 
 // Ce code tourne avant le montage de React : une exception ici ne serait
@@ -23,6 +24,13 @@ try {
 } catch (err) {
   // eslint-disable-next-line no-console
   console.error("initDeepLinks a échoué :", err);
+}
+
+try {
+  mirrorAllToNative();
+} catch (err) {
+  // eslint-disable-next-line no-console
+  console.error("mirrorAllToNative a échoué :", err);
 }
 
 // Pas de StatusBar.hide() ici : c'était un reste du mode plein écran annulé.
