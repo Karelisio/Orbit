@@ -1,6 +1,6 @@
 import { useAuth } from "../context/AuthContext";
 import { useCouple } from "../context/CoupleContext";
-import { supabase } from "../lib/supabase";
+import { enqueueChange } from "../lib/syncEngine";
 import { useRealtimeCollection } from "./useRealtimeCollection";
 import type { OrbitExpense } from "../types";
 
@@ -13,30 +13,23 @@ function sortExpenses(a: OrbitExpense, b: OrbitExpense): number {
 export function useExpenses() {
   const { user } = useAuth();
   const { couple } = useCouple();
-  const { rows, loading, setRows, mutate } = useRealtimeCollection<OrbitExpense>("orbit_expenses", couple?.id ?? null, sortExpenses);
+  const { rows, loading } = useRealtimeCollection<OrbitExpense>("orbit_expenses", couple?.id ?? null, sortExpenses);
 
-  // Ajout optimiste : sans ça, l'app n'affichait la nouvelle dépense qu'au
-  // retour de l'écho temps réel Supabase, avec un délai réseau perceptible.
   async function addExpense(fields: NewExpense) {
     if (!couple || !user) return { error: "Aucun couple lié" };
-    const { data, error } = await supabase
-      .from("orbit_expenses")
-      .insert({ ...fields, couple_id: couple.id, created_by: user.id })
-      .select()
-      .single();
-    if (error) return { error: error.message };
-    const created = data as OrbitExpense;
-    setRows((prev) => (prev.some((e) => e.id === created.id) ? prev : [...prev, created].sort(sortExpenses)));
+    enqueueChange("orbit_expenses", {
+      ...fields,
+      id: crypto.randomUUID(),
+      couple_id: couple.id,
+      created_by: user.id,
+      created_at: new Date().toISOString(),
+    });
     return { error: null };
   }
 
-  // Suppression optimiste, annulée avec un message si elle échoue (voir mutate).
-  function deleteExpense(id: string) {
-    return mutate(
-      (prev) => prev.filter((e) => e.id !== id),
-      () => supabase.from("orbit_expenses").delete().eq("id", id),
-      "Dépense non supprimée : vérifie ta connexion."
-    );
+  async function deleteExpense(id: string) {
+    enqueueChange("orbit_expenses", { id, deleted_at: new Date().toISOString() });
+    return { error: null };
   }
 
   return { expenses: rows, loading, addExpense, deleteExpense };

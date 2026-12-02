@@ -11,9 +11,12 @@ répondre en français, court et direct.**
   serveur pour gérer les routes côté fichier `file://`).
 - Capacitor 7 (Android + iOS). Android est la plateforme réellement utilisée
   et testée ; iOS compile mais n'est quasiment jamais vérifié.
-- Supabase : Postgres + Auth (lien magique) + Realtime + Storage — **projet
-  partagé avec Wenn** (app de suivi de cycle de la copine), même `couples`
-  et même code d'invitation des deux côtés.
+- Backend : **Cloudflare Worker `orbit-api` + D1 `orbit-db`** (`worker/`,
+  modèle repris de Wenn/Mago), push FCM via le projet Firebase de Wenn
+  (`wenn-a4925`). **Plus de Supabase** depuis la v1.1.0 : le projet et ses
+  tables restent (figés) — ne jamais y écrire ni les supprimer.
+- Cycle de la copine : lu via l'API de Wenn (`wenn-api`, jeton `orb_…`),
+  jamais dans une base.
 - Material Design 3 / Material You (thème dynamique à partir du fond d'écran
   Android, ou d'une image choisie sur iOS/web).
 - CI/CD : GitHub Actions build + signe l'APK, auto-tag et release à chaque
@@ -23,30 +26,32 @@ répondre en français, court et direct.**
 
 ```
 src/
-  context/       AuthContext (session, lien magique PKCE), CoupleContext
-                 (couple lié, rôle owner/partner), ThemeModeContext
-                 (clair/sombre/système), PreferencesContext (réglages par
-                 appareil, localStorage : sections visibles, onglets, règles
-                 dans calendrier/widget, texte des widgets, image de thème ou
-                 fond d'écran — monté tout en haut, dans main.tsx)
-  pages/         Home, Calendar, Tasks, Budget, Journal, Settings, Login,
-                 Onboarding
+  context/       AuthContext (appareil appairé : jeton Bearer en
+                 localStorage "orbit-device"), CoupleContext (espace, sync,
+                 push FCM, rôle owner/partner), ThemeModeContext
+                 (clair/sombre/système, image de thème locale),
+                 PreferencesContext (réglages par appareil, localStorage —
+                 monté tout en haut, dans main.tsx)
+  pages/         Home, Calendar, Tasks, Budget, Journal, Settings, Login
+                 (créer l'espace / saisir un code à 6 chiffres)
   components/    EventSheet/TaskSheet/ExpenseSheet (saisie), BottomNav,
                  WidgetSync (pousse les données vers les widgets Android),
                  CycleWidget (résumé du cycle de la copine, lu depuis Wenn),
                  TogetherCounter, Toast (messages courts), OrbitLogo
   hooks/         useEvents, useTasks, useExpenses, useJournal,
-                 useEventCategories, useRealtimeCollection (base commune
-                 Supabase Realtime), useCycleDays (source unique de
-                 cycle_days, Wenn) + useCyclePeriodDays / useCycleStatus
-  lib/           balances (solde du budget, en centimes), cyclePredictions
-                 (prédiction et phase du cycle, depuis les données Wenn),
-                 deepLink (liens io.karelisio.orbit://...), notifications
-                 (rappels d'événements), widgetSync + widgetLabels, paging
-                 (lecture paginée), optimistic + toast (écritures optimistes
-                 annulées), localData (purge locale), localDate,
-                 taskRecurrence, togetherSince, materialYou, dynamicColor,
-                 wallpaperColor, appUpdate, crashLog, supabase
+                 useEventCategories (écritures via enqueueChange),
+                 useRealtimeCollection (lignes d'une table depuis
+                 syncEngine), useWennCycle + useCycleStatus /
+                 useCyclePeriodDays (résumé Wenn)
+  lib/           api (client Worker, ne lève jamais), syncEngine +
+                 syncState (copie serveur, file hors ligne, LWW — pur et
+                 testé), push (FCM), wennCycle (lien Wenn, cache) +
+                 cycleSummary (phase/pastilles depuis le résumé, pur),
+                 balances, deepLink (io.karelisio.orbit://calendar),
+                 notifications, widgetSync + widgetLabels, localData
+                 (purge locale), localDate, taskRecurrence, togetherSince,
+                 materialYou, dynamicColor, wallpaperColor, appUpdate,
+                 crashLog, toast
   types/index.ts Types + constantes partagées (occurrences d'événements...)
 
 android/app/src/main/java/io/karelisio/orbit/
@@ -63,17 +68,23 @@ android/app/src/main/java/io/karelisio/orbit/
   ApkInstallerPlugin.java        lance l'installeur système pour l'APK téléchargé
   WallpaperColorPlugin.java      couleur dominante du fond d'écran (thème, avant Android 12)
 
-supabase/schema.sql   schéma complet + policies RLS + migrations additives en fin de fichier (rejouable)
+worker/               Worker orbit-api : src/index.ts (routes), src/sync.ts (règles par
+                      table), src/fcm.ts, migrations/ (D1), test/ (vitest),
+                      scripts/migrate-from-supabase.sql (SELECT lecture seule -> SQL D1)
+supabase/schema.sql   ancien schéma Supabase (historique, plus utilisé)
 CHANGELOG.md           source des notes de version (voir workflow ci-dessous)
 scripts/               smoke-test.ts (`npm run check`), archive-changelog.cjs (CI)
 ```
 
 ## Modèle de données / comptes
 
-- **Duo uniquement** : deux comptes Supabase liés par un code d'invitation
-  (le même que côté Wenn). La **titulaire** (`owner`, la copine) et le
-  **partenaire** (`partner`, l'utilisateur) partagent événements, tâches,
-  budget et journal.
+- **Duo uniquement** : un espace (`households`, id = ancien `couples.id`),
+  deux membres (ids = anciens ids de compte Supabase) : la **titulaire**
+  (`owner`, la copine) et le **partenaire** (`partner`, l'utilisateur), qui
+  partagent événements, tâches, budget et journal. Appareils appairés par
+  code à 6 chiffres (10 min, usage unique ; `member_id` renseigné = même
+  membre, c'est aussi le code de récupération) ; jeton Bearer dont le Worker
+  ne garde que le SHA-256.
 - `OrbitEvent` : titre, dates début/fin, `all_day`, catégorie (personnalisable
   à la volée), assignation (Ensemble / Moi / Partenaire → couleur fixe par
   personne), `reminder_minutes_before[]` (rappels multiples possibles).
@@ -92,27 +103,24 @@ scripts/               smoke-test.ts (`npm run check`), archive-changelog.cjs (C
   `formatEuros` (Intl fr-FR) ; « à jour » sous un centime d'écart.
 - Tâches récurrentes : `lib/taskRecurrence.ts` (échéance lue en date
   locale, rattrapage jusqu'à aujourd'hui, jour d'ancrage des mensuelles).
-  La colonne FACULTATIVE `orbit_tasks.recurrence_day` garde ce jour d'un
-  coche à l'autre (31/01 -> 28/02 -> 31/03) ; elle n'est écrite que si les
-  lignes lues la contiennent déjà (migration passée — appliquée sur le
-  projet le 2026-09-30, fin de `supabase/schema.sql`), sinon rien ne change.
+  La colonne `orbit_tasks.recurrence_day` garde ce jour d'un coche à
+  l'autre (31/01 -> 28/02 -> 31/03).
 - Une date « aaaa-mm-jj » se lit TOUJOURS avec `parseISO` (date locale),
   jamais `new Date("aaaa-mm-jj")` : minuit UTC, soit la veille à l'ouest de
   Greenwich. Une date reçue de l'extérieur (lien, URL) passe par
   `parseDateParam` (lib/localDate.ts) avant tout `format()`.
-- Le cycle/règles de la copine (widget "Orbite", pastilles dans le calendrier
-  et le widget) est **lu depuis les tables Wenn** du même projet Supabase —
-  Orbit n'écrit jamais ces données. Source unique `useCycleDays`
-  (useRealtimeCollection sur `cycle_days`, colonnes `id, date, flow`
-  seulement : temps réel, rechargement au premier plan, cache, lecture
-  paginée), consommée par `useCyclePeriodDays` (calendrier, widget ;
-  désactivable dans Réglages, chacun son interrupteur) et `useCycleStatus`
-  (widget de l'accueil). Phase (`computeCycleStatus`) : « règles » d'après
-  les vraies saisies (jour du cycle ≤ durée moyenne des règles, ou vrai
-  flux — pas du spotting — saisi aujourd'hui), « retard » si la date prévue
-  est passée sans nouvelles règles ; jamais d'après la seule date prédite.
-  Règles enregistrées = point plein, seulement prévues = contour (app et
-  widget).
+- Le cycle/règles de la copine (widget "Orbite", pastilles dans le
+  calendrier et le widget) vient **uniquement de l'API de Wenn** :
+  jeton `orb_…` (Wenn → Réglages → « Lier à Orbit ») collé dans Réglages,
+  `GET /orbit/summary`, `POST`/`DELETE /orbit/register` (jeton FCM) —
+  `lib/wennCycle.ts`. Relu à l'ouverture, au premier plan et sur push
+  `{type:"cycle"}` ; cache local ; 401 → cache vidé + « Relier à Wenn »,
+  403 → jeton utilisé sur une mauvaise route. Pas de détail jour par jour :
+  `cycleSummary.ts` recalcule la phase hors ligne (celle du serveur fait foi
+  le jour même du résumé) et dérive les pastilles : point plein = dernières
+  règles (`last_period_start` + durée moyenne, jusqu'à aujourd'hui), contour
+  = règles prévues projetées depuis `next_period_start`. Orbit ne lit
+  **jamais** `cycle_days`/`partner_notes` (Supabase, propriété de Wenn).
 
 ## Widgets Android (quatre, au choix dans le sélecteur de widgets : Calendrier, Tâches, Fusion, Journal)
 
@@ -200,8 +208,8 @@ et widgets ne peuvent donc jamais diverger, contrairement à l'ancien risque
 palette JS, widget sur palette système — pas de `system_accent1` en
 lui-même).
 
-Une image de thème (`profiles.theme_*`, partagé avec Wenn — ne jamais
-l'effacer) ne passe devant le fond d'écran sur Android que si la
+Une image de thème (gardée sur le téléphone, `orbit-theme-image` /
+`orbit-theme-seed`, réduite à 800 px) ne passe devant le fond d'écran sur Android que si la
 préférence par appareil `preferThemeImage` le veut (Réglages > Couleurs de
 l'app, vrai par défaut) ; à faux, app et widgets reprennent les couleurs
 système.
@@ -319,53 +327,39 @@ rencontrés :
 Les rappels ne se programment **jamais au coup par coup** (création/
 modification) : `resyncEventReminders(events)`, appelée par `WidgetSync.tsx`
 (debounce 1,5 s) au démarrage et à chaque changement de `events` — y compris
-ceux de l'autre téléphone reçus en temps réel —, aligne les alarmes de CE
+ceux de l'autre téléphone reçus par la sync —, aligne les alarmes de CE
 téléphone sur la liste partagée (ids déterministes `événement|minutes|
 occurrence`, `extra.kind = 'orbit-event'`, prochaine occurrence via
-`nextEventOccurrence` pour les annuels). Sans ça, seul le téléphone qui
-créait l'événement sonnait, un déplacement/suppression par l'autre laissait
-sonner l'ancienne alarme, et un anniversaire ne sonnait qu'une fois.
+`nextEventOccurrence` pour les annuels).
 
-Temps réel : Supabase ne livre **jamais un DELETE sur un abonnement filtré**
-(`couple_id=eq...`, l'ancienne ligne ne contient que la clé primaire) —
-`useRealtimeCollection`/`useCycleStatus` écoutent donc les DELETE à part,
-sans filtre (id seulement), et rechargent au retour au premier plan.
-`CoupleContext` dépend de `user?.id` et non de l'objet `user` (recréé à
-chaque rafraîchissement de jeton, ce qui démontait toute l'app). Noms de
-canaux toujours suffixés d'un aléatoire (sinon « tried to subscribe
-multiple times » sur un remontage rapide).
+## Sync avec le Worker (`lib/syncEngine.ts`)
 
-Lectures : PostgREST plafonne silencieusement à 1000 lignes, d'où
-`fetchAllRows` (lib/paging.ts, réexporté par lib/supabase.ts) avec un tri
-stable. Écritures optimistes : toujours via `mutate` de
-useRealtimeCollection — en cas d'échec, `revertOptimistic` remet les
-lignes touchées (sans écraser un écho plus récent) et `showToast` le dit ;
-avant, hors ligne, un élément disparaissait puis revenait sans
-explication. Copies hors ligne (`orbit-couple-cache-*`, `orbit-cache-*`),
-contenu des widgets et rappels programmés sont effacés par
-`purgeLocalSpaceData` (lib/localData.ts) : espace quitté, SIGNED_OUT, ou
-plus d'espace côté serveur alors que ce téléphone en gardait une copie.
+- Écritures : `enqueueChange(table, row)` pose `updated_at`, met la ligne en
+  file (`orbit-queue-*`) et l'affiche aussitôt (vue = copie serveur
+  `orbit-sync-*` + file, `buildView`). Création = ligne complète avec
+  `crypto.randomUUID()` ; suppression = `{id, deleted_at}`.
+- `POST /sync` par lots de 200 (push de la file + pull depuis `rev`),
+  boucle tant qu'il en reste. Déclencheurs : montage, `online`, premier
+  plan, push FCM `{type:"sync"}`. 401 → appareil oublié + purge locale.
+- Côté Worker (`worker/src/sync.ts`) : LWW sur `updated_at` borné à `now`,
+  ligne d'un autre espace refusée, `created_at`/auteur figés, une note du
+  journal ne se modifie que par son auteur, nom de catégorie unique par
+  espace. Logs = route/statut/table seulement (jamais de données), CORS
+  limité à `https://localhost`, `capacitor://localhost`, `http://localhost`,
+  `http://localhost:5173`.
+- Nouvelle colonne : migration D1 `worker/migrations/000N_*.sql` (appliquée
+  par la CI `worker-deploy.yml` sur `main`) + `SPECS` de `sync.ts` + type.
+  Le Worker doit être déployé **avant** l'APK qui s'en sert.
+- Copies hors ligne, contenu des widgets et rappels programmés sont effacés
+  par `purgeLocalSpaceData` (lib/localData.ts) : téléphone délié, espace
+  quitté/supprimé, ou jeton refusé.
 
-## Connexion — lien magique en flux PKCE
+## Connexion
 
-`flowType: "pkce"` (lib/supabase.ts) : le lien ne porte plus qu'un `code`,
-échangé par `exchangeCodeForSession` avec le vérificateur gardé sur le
-téléphone qui a demandé le lien (même `emailRedirectTo`
-`io.karelisio.orbit://login-callback`, sans paramètre ajouté : la liste
-blanche Supabase reste valable). `deepLink.ts` :
-- n'accepte JAMAIS `access_token`/`refresh_token` dans une URL (fragment
-  ou paramètres) : un lien forgé connectait sinon l'app au compte de
-  quelqu'un d'autre (injection de session) ;
-- `token_hash` + `type` (magiclink/email) seulement si ce téléphone a
-  demandé un lien il y a moins d'une heure (marqueur `orbit-pending-login`,
-  posé par AuthContext) ;
-- un code déjà échangé n'est pas rejoué (getLaunchUrl renvoie la même URL
-  après un rechargement), mais un lien en échec reste réessayable ;
-- en échec (autre téléphone, expiré) : message clair sur l'écran de
-  connexion (`AuthContext.authLinkError`).
-Les sessions déjà ouvertes ne sont pas touchées. Test sur téléphone :
-se déconnecter, demander un lien, l'ouvrir depuis l'appli mail du même
-téléphone -> connecté.
+Plus de compte ni de lien magique : écran Login = créer l'espace (titulaire)
+ou saisir un code à 6 chiffres. Réglages : « Lier mon/ma partenaire »
+(titulaire), « Relier un autre de mes téléphones », « Délier ce téléphone »,
+« Quitter / Supprimer l'espace » (Orbit seulement, jamais Wenn).
 
 ## Mise à jour in-app — piège CORS déjà résolu, ne pas régresser
 
@@ -377,28 +371,26 @@ le téléchargement recassera.
 
 ## Workflow Git/CI — à suivre à chaque changement
 
-La branche de travail est `claude/orbit-couple-calendar-ftaa40`. Le push sur
+Branche de travail : celle indiquée par la session (dernière en date :
+`ccr-8f085519-x39g0d`). Le push sur
 `main` déclenche, dans cet ordre (`build-android.yml`) : calcul de la
-prochaine version (patch + 1, rien de poussé ; `versionCode` = majeur ×
-1 000 000 + mineur × 1 000 + patch, toujours au-dessus des anciens codes
-tirés du numéro d'exécution), extraction des notes de `## Non publié`
-(`scripts/archive-changelog.cjs notes`, « Corrections et améliorations
-internes. » si vide), `npm run check` (Node 22), build web, arrêt net si
-un secret de signature manque, APK signé, puis seulement **Release GitHub +
-tag** sur le commit construit (`target_commitish`), et enfin archivage de
-`## Non publié` sous `## vX.Y.Z — DATE` (`archive-changelog.cjs archive`),
-refait sur la pointe de `main` et repoussé avec nouvel essai si `main` a
-bougé. Un build raté ne laisse donc ni tag orphelin ni notes archivées ;
-deux exécutions sur `main` ne se chevauchent jamais (`concurrency`, sans
-annulation). Sur une branche de travail : build de vérification seulement
-(versionName `X.Y.Z-dev.<sha>`), ni tag, ni release, ni push.
+prochaine version (patch + 1, ou `VERSION` s'il est plus haut — saut de
+mineur ; `versionCode` = majeur × 1 000 000 + mineur × 1 000 + patch),
+extraction des notes de `## Non publié`, `npm run check`,
+`google-services.json` depuis le secret `GOOGLE_SERVICES_JSON`
+(`VITE_FCM_ENABLED=1`, sinon pas de push), build web, APK signé, puis
+seulement **Release GitHub + tag**, et enfin archivage de `## Non publié`
+sous `## vX.Y.Z — DATE`, repoussé sur `main`. En parallèle,
+`worker-deploy.yml` applique les migrations D1 et déploie le Worker (sur
+`main` seulement ; vérification ailleurs). Sur une branche de travail :
+build de vérification seulement, ni tag, ni release, ni push.
 
 1. Avant de commiter un changement visible, ajouter une puce sous
    `## Non publié` dans `CHANGELOG.md`.
 2. Commiter, pousser sur la branche de travail (jamais directement sur `main`).
-3. Lancer `mcp__github__actions_run_trigger` (`build-android.yml`,
-   `ref: claude/orbit-couple-calendar-ftaa40`), attendre ~110s, vérifier le
-   run via `mcp__github__actions_list` (`conclusion: success`). Ne jamais
+3. Lancer `build-android.yml` sur la branche (`gh api -X POST
+   repos/karelisio/orbit/actions/workflows/build-android.yml/dispatches -f
+   ref=<branche>`), attendre ~110s, vérifier `conclusion: success`. Ne jamais
    pousser sur `main` sans ce vert — le code natif Android ne peut pas être
    testé autrement depuis cet environnement.
 4. `git fetch origin main`. Si `origin/main` a avancé (commit "Changelog :
@@ -407,14 +399,15 @@ annulation). Sur une branche de travail : build de vérification seulement
    publié` suivies immédiatement du `## vX.Y.Z` entrant, `git add
    CHANGELOG.md && git commit --no-edit`, revalider (`npx tsc --noEmit`).
 5. Pousser sur la branche de travail **et** sur `main`
-   (`git push origin claude/orbit-couple-calendar-ftaa40:main`).
+   (`git push origin <branche>:main`).
 
 ## Tests
 
 `npm run check` = `tsc --noEmit` + `scripts/smoke-test.ts` (Node 22,
 `--experimental-strip-types` : les modules testés n'importent que des
-paquets ou des types — `import type` —, jamais le client Supabase ni
-Capacitor ; d'où la logique pure dans lib/). Dates construites en heure
+paquets ou des types — `import type` —, jamais Capacitor ni un autre module
+local sans extension ; d'où la logique pure dans lib/). Worker :
+`cd worker && npx tsc --noEmit && npx vitest run`. Dates construites en heure
 locale : lancer aussi `TZ=Europe/Paris npm run check` et
 `TZ=America/Montreal npm run check`.
 
@@ -425,13 +418,3 @@ locale : lancer aussi `TZ=Europe/Paris npm run check` et
   de message.
 - Pas de sur-ingénierie : cette app sert un couple, pas un produit à grande
   échelle — préférer la solution la plus directe.
-
-## RLS : performance (2026-09-30)
-
-Toutes les policies utilisent `(select auth.uid())` (évalué une fois par
-requête, pas par ligne), les policies « member write » (FOR ALL) sont
-scindées en insert/update/delete (une seule policy permissive par rôle et
-action) et chaque clé étrangère a son index — fin de `supabase/schema.sql`
-pour les tables orbit_*, fin de celui de Wenn pour les tables communes. Déjà
-appliqué sur le projet. Garder cette forme pour toute nouvelle policy
-(advisor Supabase `performance`).

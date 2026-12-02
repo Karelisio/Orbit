@@ -1,8 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
-import { useAuth } from "./AuthContext";
 import { usePreferences } from "./PreferencesContext";
-import { supabase } from "../lib/supabase";
 import { applyDynamicPalette, applyThemeFromImageUrl, applyThemeFromSeedColor, DEFAULT_SEED_COLOR, watchSystemThemeChanges } from "../lib/materialYou";
 import { getWallpaperSeedColor } from "../lib/wallpaperColor";
 import { getSystemDynamicColors } from "../lib/dynamicColor";
@@ -12,6 +10,8 @@ type ThemeMode = "system" | "light" | "dark";
 interface ThemeModeContextValue {
   mode: ThemeMode;
   setMode: (mode: ThemeMode) => void;
+  /** Image de thème choisie sur cet appareil (data URL), null sans image. */
+  themeImageUrl: string | null;
   setThemeImageUrl: (url: string | null) => Promise<void>;
   /**
    * Incrémenté une fois qu'un changement de thème (manuel ou bascule système)
@@ -43,9 +43,34 @@ function resolveDark(mode: ThemeMode): boolean | undefined {
   return mode === "dark";
 }
 
+const THEME_IMAGE_KEY = "orbit-theme-image";
+const THEME_SEED_KEY = "orbit-theme-seed";
+
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // stockage plein ou indisponible : l'image ne sera pas gardée
+  }
+}
+
+/**
+ * Image de thème : propre à cet appareil (localStorage), plus partagée via
+ * Supabase (profiles.theme_* reste en place côté Wenn, jamais effacé ni lu).
+ */
 export function ThemeModeProvider({ children }: { children: ReactNode }) {
-  const { user, profile, refreshProfile } = useAuth();
   const { preferThemeImage } = usePreferences();
+  const [themeImageUrl, setThemeImageState] = useState<string | null>(() => readLocal(THEME_IMAGE_KEY));
+  const [themeSeedColor, setThemeSeedColor] = useState<string | null>(() => readLocal(THEME_SEED_KEY));
   const [mode, setModeState] = useState<ThemeMode>(() => (localStorage.getItem("orbit-theme-mode") as ThemeMode) || "system");
   const [themeVersion, setThemeVersion] = useState(0);
   const [seedColor, setSeedColor] = useState(DEFAULT_SEED_COLOR);
@@ -58,15 +83,14 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
 
   async function applyTheme() {
     const dark = resolveDark(mode);
-    // Sur Android, une image choisie (sur Wenn ou un autre appareil) ne passe
-    // plus d'office devant le fond d'écran : Réglages > Couleurs de l'app
+    // Sur Android, une image choisie ne passe pas d'office devant le fond d'écran : Réglages > Couleurs de l'app
     // (préférence propre au téléphone) permet de revenir aux couleurs du
     // fond d'écran, pour l'app comme pour les widgets.
     const followImage = Capacitor.getPlatform() !== "android" || preferThemeImage;
     try {
-      if (profile?.theme_image_url && followImage) {
+      if (themeImageUrl && followImage) {
         try {
-          setSeedColor(await applyThemeFromImageUrl(profile.theme_image_url, dark));
+          setSeedColor(await applyThemeFromImageUrl(themeImageUrl, dark));
           setSeedFollowsWallpaper(false);
           return;
         } catch {
@@ -96,7 +120,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
           return;
         }
       }
-      const fallbackSeed = profile?.theme_seed_color ?? DEFAULT_SEED_COLOR;
+      const fallbackSeed = themeSeedColor ?? DEFAULT_SEED_COLOR;
       applyThemeFromSeedColor(fallbackSeed, dark);
       setSeedColor(fallbackSeed);
       setSeedFollowsWallpaper(false);
@@ -111,32 +135,33 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyTheme();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, profile?.theme_image_url, profile?.theme_seed_color, preferThemeImage]);
+  }, [mode, themeImageUrl, themeSeedColor, preferThemeImage]);
 
   // Mêmes dépendances que ci-dessus : sinon la bascule clair/sombre du
   // système réappliquait le thème avec une préférence ou une image périmées.
   useEffect(
     () => watchSystemThemeChanges(() => mode === "system" && applyTheme()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, profile?.theme_image_url, profile?.theme_seed_color, preferThemeImage]
+    [mode, themeImageUrl, themeSeedColor, preferThemeImage]
   );
 
   async function setThemeImageUrl(url: string | null) {
-    if (!user) return;
-    let seedColor: string | null = null;
+    let seed: string | null = null;
     if (url) {
       try {
-        seedColor = await applyThemeFromImageUrl(url, resolveDark(mode));
+        seed = await applyThemeFromImageUrl(url, resolveDark(mode));
       } catch {
-        // ignore, on enregistre quand même l'URL
+        // ignore, on enregistre quand même l'image
       }
     }
-    await supabase.from("profiles").update({ theme_image_url: url, theme_seed_color: seedColor }).eq("id", user.id);
-    await refreshProfile();
+    writeLocal(THEME_IMAGE_KEY, url);
+    writeLocal(THEME_SEED_KEY, seed);
+    setThemeImageState(url);
+    setThemeSeedColor(seed);
   }
 
   return (
-    <ThemeModeContext.Provider value={{ mode, setMode, setThemeImageUrl, themeVersion, seedColor, seedFollowsWallpaper }}>
+    <ThemeModeContext.Provider value={{ mode, setMode, themeImageUrl, setThemeImageUrl, themeVersion, seedColor, seedFollowsWallpaper }}>
       {children}
     </ThemeModeContext.Provider>
   );

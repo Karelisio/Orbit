@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { addDays, addMonths, addYears, format } from "date-fns";
 import { computeBalance, formatEuros, toCents } from "../src/lib/balances.ts";
-import { computeCycleStatus, computeCycleSummary, predictedPeriodDatesUntil } from "../src/lib/cyclePredictions.ts";
+import { periodDaysFromSummary, predictedPeriodDatesUntil, statusFromSummary, type WennSummary } from "../src/lib/cycleSummary.ts";
+import { applyServerRows, buildView, emptyServerCopy, type QueuedChange } from "../src/lib/syncState.ts";
 import { parseDateParam } from "../src/lib/localDate.ts";
-import { revertOptimistic } from "../src/lib/optimistic.ts";
 import { monthlyAnchorDay, nextDueDate } from "../src/lib/taskRecurrence.ts";
-import { fetchAllRows } from "../src/lib/paging.ts";
 import { formatTogetherDuration, togetherDuration } from "../src/lib/togetherSince.ts";
 import { eventTimeLabel, journalTimeLabel } from "../src/lib/widgetLabels.ts";
 import {
@@ -20,11 +19,6 @@ import {
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  passed++;
-  console.log("  ok  " + name);
-}
-async function checkAsync(name: string, fn: () => Promise<void>) {
-  await fn();
   passed++;
   console.log("  ok  " + name);
 }
@@ -224,102 +218,70 @@ check("jour d'ancrage : repli sûr sans colonne, ancre périmée ignorée", () =
 });
 
 console.log("\nprédiction des règles");
-/**
- * Règles de 4 jours à partir de chaque début. Date locale via format() :
- * toISOString() d'un minuit local donne la veille en France (UTC+1/+2).
- */
-function periodDays(starts: string[]): { date: string; flow: string | null }[] {
-  const result: { date: string; flow: string | null }[] = [];
-  for (const start of starts) {
-    for (let i = 0; i < 4; i++) {
-      const d = new Date(start + "T00:00:00");
-      d.setDate(d.getDate() + i);
-      result.push({ date: format(d, "yyyy-MM-dd"), flow: "moyen" });
-    }
-  }
-  return result;
-}
-// 3 cycles de 28 jours, règles de 4 jours
-const days = periodDays(["2026-06-01", "2026-06-29", "2026-07-27"]);
-check("longueurs moyennes déduites de l'historique", () => {
-  const s = computeCycleSummary(days);
-  assert.equal(s.averageCycleLength, 28);
-  assert.equal(s.averagePeriodLength, 4);
-  assert.equal(s.nextPeriodStart, "2026-08-24");
-});
 check("la projection couvre les mois suivants (le bug d'origine)", () => {
-  const s = computeCycleSummary(days);
-  const predicted = predictedPeriodDatesUntil(s.nextPeriodStart, s.averageCycleLength, s.averagePeriodLength, new Date("2026-11-30"));
+  const predicted = predictedPeriodDatesUntil("2026-08-24", 28, 4, new Date("2026-11-30"));
   assert.ok(predicted.has("2026-08-24"), "cycle suivant");
   assert.ok(predicted.has("2026-09-21"), "mois d'après");
   assert.ok(predicted.has("2026-10-19"), "encore le mois d'après");
   assert.ok(predicted.has("2026-11-16"), "et le suivant");
   assert.equal(predicted.has("2026-08-28"), false, "s'arrête après la durée des règles");
 });
-check("aucune prédiction sans historique", () => {
-  const s = computeCycleSummary([]);
-  assert.equal(s.nextPeriodStart, null);
-  assert.equal(predictedPeriodDatesUntil(s.nextPeriodStart, 28, 5, new Date("2027-01-01")).size, 0);
+check("aucune prédiction sans date prévue", () => {
+  assert.equal(predictedPeriodDatesUntil(null, 28, 5, new Date("2027-01-01")).size, 0);
 });
 check("pas de boucle infinie sur une plage très lointaine", () => {
-  const s = computeCycleSummary(days);
-  const predicted = predictedPeriodDatesUntil(s.nextPeriodStart, s.averageCycleLength, s.averagePeriodLength, new Date("2200-01-01"));
-  assert.ok(predicted.size <= 24 * s.averagePeriodLength, "garde-fou des 24 cycles respecté");
-});
-check("un spotting en milieu de cycle ne décale pas la prochaine date", () => {
-  const s = computeCycleSummary([...days, { date: "2026-08-10", flow: "spotting" }]);
-  assert.equal(s.nextPeriodStart, "2026-08-24", "pas pris pour un début de règles (sinon 2026-09-07)");
-  assert.equal(s.averageCycleLength, 28);
-  assert.equal(s.averagePeriodLength, 4, "pas compté dans la durée des règles");
-});
-check("la médiane ignore un cycle aberrant", () => {
-  // cycles de 28, 45 puis 28 jours : moyenne 34, médiane 28
-  const s = computeCycleSummary(periodDays(["2026-06-01", "2026-06-29", "2026-08-13", "2026-09-10"]));
-  assert.equal(s.averageCycleLength, 28);
-  assert.equal(s.nextPeriodStart, "2026-10-08");
+  assert.ok(predictedPeriodDatesUntil("2026-08-24", 28, 4, new Date("2200-01-01")).size <= 24 * 4);
 });
 
-console.log("\nphase du cycle (widget de l'accueil)");
-// Même historique : règles de 4 jours les 1/6, 29/6 et 27/7, prochaines prévues le 24/8.
-const status = (today: Date, extra: { date: string; flow: string | null }[] = []) => computeCycleStatus([...days, ...extra], today);
-check("pendant de vraies règles : « règles en cours » (le bug : « prochaines règles dans 26 j »)", () => {
-  const s = status(new Date(2026, 6, 28, 18, 0));
+console.log("\nrésumé Wenn (widget de l'accueil, pastilles)");
+// Règles de 4 jours depuis le 27/7, cycle de 28 jours : prochaines le 24/8.
+const summary = (over: Partial<WennSummary> = {}): WennSummary => ({
+  today: "2026-07-28",
+  phase: "menstruation",
+  cycle_day: 2,
+  next_period_start: "2026-08-24",
+  days_until_next_period: 27,
+  last_period_start: "2026-07-27",
+  average_cycle_length: 28,
+  average_period_length: 4,
+  ovulation_date: "2026-08-10",
+  fertile_window_start: "2026-08-05",
+  fertile_window_end: "2026-08-11",
+  updated_at: null,
+  ...over,
+});
+check("le jour du résumé : la phase du serveur fait foi", () => {
+  const s = statusFromSummary(summary(), new Date(2026, 6, 28, 18, 0));
   assert.equal(s.phase, "regles");
   assert.equal(s.currentCycleDay, 2);
   assert.equal(s.daysUntilNextPeriod, 27);
+  // vrai flux saisi au-delà de la durée moyenne : le serveur le sait
+  assert.equal(statusFromSummary(summary({ today: "2026-07-31" }), new Date(2026, 6, 31, 12, 0)).phase, "regles");
 });
-check("3 jours après la date prévue sans rien de saisi : « en retard », pas « règles en cours »", () => {
-  const s = status(new Date(2026, 7, 27, 9, 0));
-  assert.equal(s.phase, "retard");
-  assert.equal(s.daysUntilNextPeriod, -3);
+check("hors ligne les jours suivants : phase recalculée depuis les dates", () => {
+  const s = summary();
+  assert.equal(statusFromSummary(s, new Date(2026, 6, 30, 12, 0)).phase, "regles");
+  assert.equal(statusFromSummary(s, new Date(2026, 6, 31, 12, 0)).phase, "normal");
+  assert.equal(statusFromSummary(s, new Date(2026, 7, 3, 12, 0)).phase, "normal");
+  assert.equal(statusFromSummary(s, new Date(2026, 7, 7, 12, 0)).phase, "fertile");
+  assert.equal(statusFromSummary(s, new Date(2026, 7, 10, 12, 0)).phase, "ovulation");
+  assert.equal(statusFromSummary(s, new Date(2026, 7, 24, 7, 0)).phase, "normal", "le jour prévu : pas encore en retard");
+  const late = statusFromSummary(s, new Date(2026, 7, 27, 9, 0));
+  assert.equal(late.phase, "retard");
+  assert.equal(late.daysUntilNextPeriod, -3);
 });
-check("le jour prévu lui-même : pas encore en retard", () => {
-  const s = status(new Date(2026, 7, 24, 7, 0));
-  assert.equal(s.phase, "normal");
-  assert.equal(s.daysUntilNextPeriod, 0);
+check("sans données : widget masqué", () => {
+  assert.equal(statusFromSummary(null, new Date()).available, false);
+  assert.equal(statusFromSummary(summary({ last_period_start: null, next_period_start: null }), new Date()).available, false);
 });
-check("les nouvelles règles saisies mettent fin au retard", () => {
-  const s = status(new Date(2026, 7, 27, 9, 0), [{ date: "2026-08-27", flow: "abondant" }]);
-  assert.equal(s.phase, "regles");
-  assert.equal(s.currentCycleDay, 1);
-  assert.equal(s.nextPeriodStart, "2026-09-24");
-});
-check("un vrai flux saisi aujourd'hui compte, même au-delà de la durée moyenne", () => {
-  const s = status(new Date(2026, 6, 31, 12, 0), [{ date: "2026-07-31", flow: "leger" }]);
-  assert.equal(s.currentCycleDay, 5);
-  assert.equal(s.phase, "regles");
-});
-check("un spotting du jour n'est pas « règles en cours »", () => {
-  assert.equal(status(new Date(2026, 7, 15, 12, 0), [{ date: "2026-08-15", flow: "spotting" }]).phase, "normal");
-});
-check("ovulation et période fertile inchangées", () => {
-  assert.equal(status(new Date(2026, 7, 10, 12, 0)).phase, "ovulation");
-  assert.equal(status(new Date(2026, 7, 7, 12, 0)).phase, "fertile");
-  assert.equal(status(new Date(2026, 7, 3, 12, 0)).phase, "normal");
-});
-check("sans historique : widget masqué", () => {
-  assert.equal(computeCycleStatus([], new Date(2026, 7, 3)).available, false);
-  assert.equal(computeCycleStatus([{ date: "2026-08-01", flow: "spotting" }], new Date(2026, 7, 3)).available, false);
+check("pastilles : dernières règles pleines jusqu'à aujourd'hui, prévues en contour", () => {
+  const days = periodDaysFromSummary(summary(), "2026-07-01", "2026-09-30", new Date(2026, 6, 28, 12, 0));
+  assert.deepEqual([...days.recorded].sort(), ["2026-07-27", "2026-07-28"], "jamais au-delà d'aujourd'hui");
+  assert.ok(days.predicted.has("2026-08-24") && days.predicted.has("2026-09-21"));
+  assert.equal(days.predicted.has("2026-07-29"), false, "pas de projection des règles en cours");
+  const later = periodDaysFromSummary(summary(), "2026-07-01", "2026-07-31", new Date(2026, 7, 5));
+  assert.equal(later.recorded.size, 4);
+  assert.equal(later.predicted.size, 0, "filtré sur la plage");
 });
 
 console.log("\ncompteur « Ensemble depuis »");
@@ -372,66 +334,24 @@ check("date invalide ignorée (le bug : RangeError, écran d'erreur)", () => {
   }
 });
 
-console.log("\nlecture paginée (plafond de 1000 lignes de PostgREST)");
-function fakeTable(total: number, failAtFrom = -1) {
-  const calls: [number, number][] = [];
-  const build = (from: number, to: number) => {
-    calls.push([from, to]);
-    if (from === failAtFrom) return Promise.resolve({ data: null, error: { message: "Failed to fetch" } });
-    const rows = Array.from({ length: Math.max(0, Math.min(to, total - 1) - from + 1) }, (_, i) => ({ id: String(from + i) }));
-    return Promise.resolve({ data: rows, error: null });
-  };
-  return { calls, build };
-}
-await checkAsync("2500 lignes : trois pages, rien ne manque", async () => {
-  const t = fakeTable(2500);
-  const { data, error } = await fetchAllRows(t.build);
-  assert.equal(error, null);
-  assert.equal(data?.length, 2500);
-  assert.deepEqual(t.calls, [[0, 999], [1000, 1999], [2000, 2999]]);
+console.log("\nsync hors ligne (copie serveur + file)");
+const q = (qid: string, row: Record<string, unknown> & { id: string }): QueuedChange => ({ qid, table: "orbit_tasks", row: { updated_at: "2026-12-01T10:00:00.000Z", ...row } });
+check("pull : ajout, remplacement, suppression (deleted_at)", () => {
+  let copy = applyServerRows(emptyServerCopy(), { orbit_tasks: [{ id: "a", title: "A" }, { id: "b", title: "B" }] });
+  copy = applyServerRows(copy, { orbit_tasks: [{ id: "a", title: "A2" }, { id: "b", deleted_at: "x" }], inconnue: [{ id: "z" }] });
+  assert.deepEqual(Object.values(copy.orbit_tasks), [{ id: "a", title: "A2" }]);
+  assert.equal("inconnue" in copy, false);
 });
-await checkAsync("pile 1000 lignes : une page vide confirme la fin", async () => {
-  const t = fakeTable(1000);
-  assert.equal((await fetchAllRows(t.build)).data?.length, 1000);
-  assert.equal(t.calls.length, 2);
+check("la copie d'origine n'est pas modifiée", () => {
+  const base = emptyServerCopy();
+  applyServerRows(base, { orbit_tasks: [{ id: "a" }] });
+  assert.deepEqual(base.orbit_tasks, {});
 });
-await checkAsync("une erreur réseau en cours de route est remontée telle quelle", async () => {
-  const t = fakeTable(2500, 1000);
-  const { data, error } = await fetchAllRows(t.build);
-  assert.equal(data, null);
-  assert.deepEqual(error, { message: "Failed to fetch" });
-});
-
-console.log("\nécriture optimiste annulée en cas d'échec");
-check("suppression qui échoue : la ligne revient", () => {
-  const a = { id: "a", v: 1 }, b = { id: "b", v: 1 };
-  const before = [a, b];
-  const after = before.filter((r) => r.id !== "a");
-  assert.deepEqual(revertOptimistic(after, before, after)?.map((r) => r.id).sort(), ["a", "b"]);
-});
-check("tâche cochée qui échoue : l'ancienne version revient", () => {
-  const t = { id: "t", done: false };
-  const before = [t];
-  const after = [{ ...t, done: true }];
-  assert.deepEqual(revertOptimistic(after, before, after), [t]);
-});
-check("un écho plus récent entre-temps n'est pas écrasé, les autres lignes non plus", () => {
-  const t = { id: "t", done: false }, u = { id: "u", done: false };
-  const before = [t, u];
-  const after = [{ ...t, done: true }, u];
-  const newer = { id: "t", done: true, title: "renommée par l'autre" };
-  const fresh = { id: "v", done: false };
-  const current = [newer, u, fresh];
-  assert.equal(revertOptimistic(current, before, after), null);
-});
-check("ligne supprimée puis déjà revenue par un rechargement : pas de doublon", () => {
-  const a = { id: "a" };
-  const reloaded = { id: "a" };
-  assert.equal(revertOptimistic([reloaded], [a], []), null);
-});
-check("ajout optimiste qui échoue : retiré", () => {
-  const a = { id: "a" }, tmp = { id: "tmp" };
-  assert.deepEqual(revertOptimistic([a, tmp], [a], [a, tmp]), [a]);
+check("vue : écritures en file par-dessus la copie serveur, dans l'ordre", () => {
+  const copy = applyServerRows(emptyServerCopy(), { orbit_tasks: [{ id: "a", title: "A", done: false }, { id: "b", title: "B" }] });
+  const view = buildView(copy, [q("1", { id: "a", done: true }), q("2", { id: "b", deleted_at: "x" }), q("3", { id: "c", title: "C" })], "orbit_tasks");
+  assert.deepEqual(view.map((r) => [r.id, r.title, r.done]), [["a", "A", true], ["c", "C", undefined]]);
+  assert.equal(buildView(copy, [q("1", { id: "a", done: true })], "orbit_events").length, 0, "autre table ignorée");
 });
 
 console.log(`\n${passed} vérifications OK\n`);

@@ -1,20 +1,26 @@
 import { resyncEventReminders } from "./notifications";
 import { clearWidgets } from "./widgetSync";
+import { QUEUE_PREFIX, SYNC_PREFIX, stopSync } from "./syncEngine";
 
-/** Copies hors ligne de l'espace : couple (CoupleContext) et tables (useRealtimeCollection). */
-const SPACE_CACHE_PREFIXES = ["orbit-couple-cache-", "orbit-cache-"];
+/**
+ * Copies hors ligne de l'espace : couple (CoupleContext), copie serveur et
+ * file d'écritures (syncEngine), et anciennes copies de l'époque Supabase
+ * (orbit-cache-*), effacées au passage.
+ */
+const SPACE_CACHE_PREFIXES = ["orbit-couple-cache-", "orbit-cache-", SYNC_PREFIX, QUEUE_PREFIX];
 
 /**
  * Efface ce qu'Orbit garde de l'espace partagé sur CE téléphone : copies
- * hors ligne (couple, événements, tâches, dépenses, notes, jours de cycle),
- * contenu des widgets et rappels programmés. Appelé en quittant l'espace, à
- * la déconnexion, et quand le serveur répond que ce compte n'a plus
- * d'espace (quitté ou supprimé depuis l'autre téléphone). Sans ça, un
- * lancement hors ligne réaffichait l'ancien couple et ses données, les
- * widgets gardaient leur contenu et les rappels continuaient de sonner.
- * Les réglages de l'appareil (thème, sections, onglets...) restent.
+ * hors ligne (couple, événements, tâches, dépenses, notes), écritures en
+ * attente, contenu des widgets et rappels programmés. Appelé en quittant
+ * l'espace, en déliant le téléphone, et quand le serveur répond que cet
+ * appareil n'est plus reconnu (délié ou espace supprimé depuis l'autre
+ * téléphone). Sans ça, un lancement hors ligne réaffichait l'ancien espace,
+ * les widgets gardaient leur contenu et les rappels continuaient de sonner.
+ * Les réglages de l'appareil (thème, sections, onglets, lien Wenn...) restent.
  */
 export function purgeLocalSpaceData(): void {
+  stopSync();
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {

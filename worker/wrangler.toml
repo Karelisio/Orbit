@@ -1,0 +1,14 @@
+name = "orbit-api"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "orbit-db"
+# Id de la base D1 (pas un secret).
+database_id = "42aa6841-859f-4e40-aa2a-e82f9cddd716"
+migrations_dir = "migrations"
+
+# Secret (jamais dans le repo), posé par la CI depuis le secret GitHub
+# FCM_SERVICE_ACCOUNT (worker-deploy.yml), ou : npx wrangler secret put FCM_SERVICE_ACCOUNT
+# (contenu JSON du compte de service Firebase du projet wenn-a4925, le même que Wenn).

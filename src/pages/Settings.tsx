@@ -11,7 +11,9 @@ import {
   NAV_TAB_LABELS,
 } from "../context/PreferencesContext";
 import DateField from "../components/DateField";
-import { supabase } from "../lib/supabase";
+import { pendingChangesCount } from "../lib/syncEngine";
+import { linkWenn, unlinkWenn } from "../lib/wennCycle";
+import { useWennCycle } from "../hooks/useWennCycle";
 import { isExactAlarmGranted, openExactAlarmSettings, requestNotificationPermission } from "../lib/notifications";
 import { checkForUpdate, downloadAndInstallUpdate, openUpdateDownload, type UpdateCheckResult } from "../lib/appUpdate";
 import { clearLastCrash, getLastCrash, type CrashReport } from "../lib/crashLog";
@@ -216,10 +218,102 @@ function CrashCard() {
   );
 }
 
+/**
+ * Lien avec Wenn (cycle, lecture seule) : jeton `orb_…` généré par la
+ * titulaire dans Wenn → Réglages → « Lier à Orbit », collé ici et gardé sur
+ * ce téléphone (voir lib/wennCycle.ts).
+ */
+function WennLinkCard() {
+  const { linked, problem } = useWennCycle();
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleLink() {
+    setBusy(true);
+    setError(null);
+    const { error } = await linkWenn(input);
+    setBusy(false);
+    if (error) setError(error);
+    else setInput("");
+  }
+
+  async function handleUnlink() {
+    if (!window.confirm("Délier Wenn sur ce téléphone ? Le cycle ne s'affichera plus dans Orbit.")) return;
+    setBusy(true);
+    await unlinkWenn();
+    setBusy(false);
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <h3 className="section-title">Cycle (Wenn)</h3>
+      {problem && <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-error)" }}>{problem}</p>}
+      {linked ? (
+        <>
+          <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
+            🔗 Relié à Wenn : le résumé du cycle (lecture seule) s'affiche sur l'accueil, le calendrier et le widget.
+          </p>
+          <button className="btn btn-text" onClick={handleUnlink} disabled={busy}>
+            Délier Wenn
+          </button>
+        </>
+      ) : (
+        <>
+          <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
+            Relier à Wenn : dans Wenn (téléphone de la titulaire), Réglages → « Lier à Orbit », puis colle ici le jeton
+            affiché (il commence par « orb_ »).
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              className="input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="orb_…"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              style={{ flex: 1 }}
+            />
+            <button className="btn btn-secondary" onClick={handleLink} disabled={busy || !input.trim()}>
+              {busy ? "..." : "Relier"}
+            </button>
+          </div>
+          {error && <p style={{ fontSize: 13, margin: "10px 0 0", color: "var(--md-sys-color-error)" }}>{error}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Image réduite (côté le plus long : 800 px, JPEG) en data URL : gardée en localStorage, sans serveur. */
+function imageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Lecture impossible"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Image illisible"));
+      img.onload = () => {
+        const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas indisponible"));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function Settings() {
-  const { user, profile, signOut } = useAuth();
-  const { couple, role, leaveCouple, renameCouple, setTogetherSince } = useCouple();
-  const { mode, setMode, setThemeImageUrl } = useThemeMode();
+  const { signOut } = useAuth();
+  const { couple, role, leaveCouple, renameCouple, setTogetherSince, createPairingCode } = useCouple();
+  const { mode, setMode, themeImageUrl, setThemeImageUrl } = useThemeMode();
   const {
     homeSections,
     setHomeSectionVisible,
@@ -236,7 +330,8 @@ export default function Settings() {
   } = usePreferences();
 
   const [uploading, setUploading] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [pairing, setPairing] = useState<{ code: string; forMe: boolean } | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [nameInput, setNameInput] = useState(couple?.name ?? "");
   const [renaming, setRenaming] = useState(false);
@@ -266,28 +361,30 @@ export default function Settings() {
   }
 
   async function handleImagePick(file: File) {
-    if (!user) return;
     setUploading(true);
-    const path = `${user.id}/orbit-${Date.now()}-${file.name}`;
-    const { error: uploadError } = await supabase.storage.from("theme-images").upload(path, file, { upsert: true });
-    if (!uploadError) {
-      const { data } = supabase.storage.from("theme-images").getPublicUrl(path);
-      await setThemeImageUrl(data.publicUrl);
+    try {
+      await setThemeImageUrl(await imageToDataUrl(file));
+    } catch {
+      showToast("Image impossible à utiliser : essaie une autre image.");
     }
     setUploading(false);
   }
 
-  async function copyInviteCode() {
-    if (!couple) return;
-    // Sans ce catch, un presse-papiers indisponible ou refusé laissait une
-    // promesse rejetée sans le moindre retour à l'écran.
-    try {
-      await navigator.clipboard.writeText(couple.invite_code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      showToast("Copie impossible : recopie le code à la main.");
-    }
+  async function handlePairingCode(forMe: boolean) {
+    setPairingError(null);
+    const { code, error } = await createPairingCode(forMe);
+    if (code) setPairing({ code, forMe });
+    else setPairingError(error);
+  }
+
+  async function handleSignOut() {
+    const pending = pendingChangesCount();
+    const warning =
+      pending > 0
+        ? `${pending} modification(s) n'ont pas encore été envoyées et seront perdues. Délier quand même ce téléphone ?`
+        : "Délier ce téléphone de l'espace ? Tu pourras le relier avec un code généré sur l'autre téléphone.";
+    if (!window.confirm(warning)) return;
+    await signOut();
   }
 
   async function handleEnableNotifications() {
@@ -301,16 +398,13 @@ export default function Settings() {
 
   async function handleLeaveCouple() {
     if (role === "owner") {
-      // Côté titulaire, leave_couple() supprime la ligne `couples` : tout ce
-      // qui s'y rattache part en cascade, Orbit ET tout l'historique de cycle
-      // de Wenn (même espace partagé). D'où l'avertissement complet, puis une
-      // confirmation tapée à la main plutôt qu'un simple « OK ».
+      // Côté titulaire, POST /leave supprime tout l'espace Orbit (et
+      // seulement lui : Wenn a son propre serveur, jamais touché). D'où
+      // l'avertissement, puis une confirmation tapée à la main.
       const warning =
-        "Quitter supprimera définitivement cet espace partagé, et avec lui :\n" +
-        "• toutes les données Orbit (événements, tâches, budget, journal) ;\n" +
-        "• tout l'historique de cycle de Wenn (règles, symptômes, notes).\n\n" +
-        "Le lien avec ton/ta partenaire sera aussi rompu, sur Orbit comme sur Wenn.\n\n" +
-        "Pense d'abord à exporter une sauvegarde depuis Wenn (Réglages → Sauvegarde → Exporter mes données).\n\n" +
+        "Quitter supprimera définitivement cet espace Orbit, et avec lui toutes ses données " +
+        "(événements, tâches, budget, journal) sur les deux téléphones.\n\n" +
+        "Wenn et son historique de cycle ne sont pas touchés.\n\n" +
         "Continuer ?";
       if (!window.confirm(warning)) return;
       const typed = window.prompt("Pour confirmer la suppression définitive, tape SUPPRIMER :");
@@ -328,45 +422,51 @@ export default function Settings() {
     <div className="screen">
       <header style={{ marginBottom: 16 }}>
         <h1 style={{ margin: "0 0 2px" }}>Réglages</h1>
-        <p style={{ margin: 0, color: "var(--md-sys-color-on-surface-variant)" }}>{user?.email}</p>
+        <p style={{ margin: 0, color: "var(--md-sys-color-on-surface-variant)" }}>
+          {couple?.name} · {role === "owner" ? "titulaire" : "partenaire"}
+        </p>
       </header>
 
-      {Capacitor.getPlatform() !== "android" && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <h3 className="section-title">Apparence — Material You</h3>
-          <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
-            Choisis une image : les couleurs de l'app s'adapteront automatiquement (sur Android, l'app suit directement
-            le fond d'écran du téléphone).
-          </p>
-          {profile?.theme_image_url && (
-            <img
-              src={profile.theme_image_url}
-              alt="Fond choisi"
-              style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: "var(--radius-m)", marginBottom: 12 }}
-            />
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleImagePick(file);
-            }}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3 className="section-title">Apparence — Material You</h3>
+        <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
+          Choisis une image : les couleurs de l'app s'adapteront automatiquement (sans image, sur Android, l'app suit
+          le fond d'écran du téléphone). Propre à cet appareil.
+        </p>
+        {themeImageUrl && (
+          <img
+            src={themeImageUrl}
+            alt="Fond choisi"
+            style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: "var(--radius-m)", marginBottom: 12 }}
           />
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleImagePick(file);
+          }}
+        />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
             {uploading ? "Chargement..." : "Choisir une image"}
           </button>
+          {themeImageUrl && (
+            <button className="btn btn-text" onClick={() => void setThemeImageUrl(null)}>
+              Retirer l'image
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
-      {Capacitor.getPlatform() === "android" && profile?.theme_image_url && (
+      {Capacitor.getPlatform() === "android" && themeImageUrl && (
         <div className="card" style={{ marginBottom: 16 }}>
           <h3 className="section-title">Couleurs de l'app</h3>
           <p style={{ marginTop: 0, fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
-            Une image de thème a été choisie (dans Wenn ou sur un autre appareil). Sur ce téléphone, les couleurs d'Orbit
-            et de ses widgets suivent :
+            Sur ce téléphone, les couleurs d'Orbit et de ses widgets suivent :
           </p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className={`chip${!preferThemeImage ? " selected" : ""}`} onClick={() => setPreferThemeImage(false)}>
@@ -377,7 +477,7 @@ export default function Settings() {
             </button>
           </div>
           <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--md-sys-color-on-surface-variant)" }}>
-            Propre à cet appareil ; l'image reste enregistrée pour Wenn et les autres appareils.
+            Propre à cet appareil.
           </p>
         </div>
       )}
@@ -404,6 +504,7 @@ export default function Settings() {
         {notifStatus && <p style={{ fontSize: 13, marginTop: 10 }}>{notifStatus}</p>}
       </div>
 
+      <WennLinkCard />
       <ExactAlarmCard />
       <CrashCard />
       <UpdateCard />
@@ -528,7 +629,7 @@ export default function Settings() {
           {renameStatus}
         </p>
 
-        {couple?.partner_id ? (
+        {couple?.partner_id && (
           <div
             style={{
               display: "flex",
@@ -545,28 +646,40 @@ export default function Settings() {
           >
             🔗 Compte lié — synchronisation active
           </div>
-        ) : (
-          <>
-            <p style={{ fontSize: 13, color: "var(--md-sys-color-on-surface-variant)" }}>
-              Partage ce code pour lier ton/ta partenaire (même code que sur Wenn) :
-            </p>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <code className="chip" style={{ fontSize: 16, letterSpacing: 2 }}>
-                {couple?.invite_code}
-              </code>
-              <button className="btn btn-text" onClick={copyInviteCode}>
-                {copied ? "Copié !" : "Copier"}
-              </button>
-            </div>
-          </>
         )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+          {role === "owner" && !couple?.partner_id && (
+            <button className="btn btn-secondary" onClick={() => handlePairingCode(false)}>
+              Lier mon/ma partenaire
+            </button>
+          )}
+          <button className="btn btn-text" onClick={() => handlePairingCode(true)}>
+            Relier un autre de mes téléphones
+          </button>
+        </div>
+        {pairing && (
+          <div style={{ marginTop: 8 }}>
+            <p style={{ fontSize: 13, color: "var(--md-sys-color-on-surface-variant)", margin: "0 0 6px" }}>
+              {pairing.forMe
+                ? "Sur ton autre téléphone, choisis « J'ai un code » et saisis :"
+                : "Sur le téléphone de ton/ta partenaire, choisis « J'ai un code » et saisis :"}
+            </p>
+            <code className="chip" style={{ fontSize: 22, letterSpacing: 4 }}>
+              {pairing.code}
+            </code>
+            <p style={{ fontSize: 12, color: "var(--md-sys-color-on-surface-variant)", margin: "6px 0 0" }}>
+              Valable 10 minutes, une seule fois.
+            </p>
+          </div>
+        )}
+        {pairingError && <p style={{ fontSize: 13, margin: "8px 0 0", color: "var(--md-sys-color-error)" }}>{pairingError}</p>}
         <button className="btn btn-text" onClick={handleLeaveCouple} disabled={leaving} style={{ marginTop: 12, color: "var(--md-sys-color-error)" }}>
           {leaving ? "..." : "Quitter cet espace"}
         </button>
       </div>
 
-      <button className="btn btn-text" onClick={signOut}>
-        Se déconnecter
+      <button className="btn btn-text" onClick={handleSignOut}>
+        Délier ce téléphone
       </button>
     </div>
   );

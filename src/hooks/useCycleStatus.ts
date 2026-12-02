@@ -1,19 +1,18 @@
 import { useMemo } from "react";
 import { format, parseISO } from "date-fns";
-import { computeCycleStatus } from "../lib/cyclePredictions";
-import { useCycleDays } from "./useCycleDays";
+import { statusFromSummary } from "../lib/cycleSummary";
+import { useWennCycle } from "./useWennCycle";
 import type { CycleStatus } from "../types";
 
 /**
- * Widget discret de l'accueil : phase du cycle et compte à rebours, calculés
- * depuis cycle_days de Wenn (lecture seule, source partagée et tenue à jour
- * en temps réel : voir useCycleDays). Sans données de cycle (ex. Wenn pas
- * utilisée), le widget reste simplement masqué (available: false).
+ * Widget discret de l'accueil : phase du cycle et compte à rebours, d'après
+ * le résumé de l'API de Wenn (lecture seule, voir lib/wennCycle.ts). Sans
+ * lien avec Wenn ou sans données, le widget reste masqué (available: false).
  */
 export function useCycleStatus(): CycleStatus {
-  const { days } = useCycleDays(true);
+  const { summary } = useWennCycle();
   // Date locale du jour dans les dépendances : la phase se recalcule au
-  // premier rendu qui suit minuit, pas seulement quand les données changent.
+  // premier rendu qui suit minuit, pas seulement quand le résumé change.
   const todayKey = format(new Date(), "yyyy-MM-dd");
-  return useMemo(() => computeCycleStatus(days, parseISO(todayKey)), [days, todayKey]);
+  return useMemo(() => statusFromSummary(summary, parseISO(todayKey)), [summary, todayKey]);
 }

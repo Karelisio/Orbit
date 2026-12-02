@@ -53,10 +53,9 @@ interface PreferencesContextValue {
   widgetFontScale: WidgetFontScale;
   setWidgetFontScale: (value: WidgetFontScale) => void;
   /**
-   * Android seulement : quand une image de thème existe (choisie sur Wenn ou
-   * sur un autre appareil — profiles.theme_image_url est partagé avec Wenn,
-   * jamais effacé ici), l'app et ses widgets la suivent (vrai, comportement
-   * d'origine) ou suivent le fond d'écran du téléphone (faux).
+   * Android seulement : quand une image de thème a été choisie sur ce
+   * téléphone (Réglages, voir ThemeModeContext), l'app et ses widgets la
+   * suivent (vrai) ou suivent le fond d'écran du téléphone (faux).
    */
   preferThemeImage: boolean;
   setPreferThemeImage: (value: boolean) => void;

@@ -7,6 +7,10 @@ automatiquement cette section sous le numéro de version à chaque release et
 la vide.
 
 ## Non publié
+- Orbit ne dépend plus de Supabase : les données passent par un serveur dédié, plus rapide et qui fonctionne hors connexion (les modifications partent dès le retour du réseau, et l'autre téléphone est prévenu tout de suite).
+- Plus d'e-mail de connexion : on relie un téléphone avec un code à 6 chiffres. Après la mise à jour, chacun·e saisit une fois le code de récupération reçu.
+- Le cycle vient maintenant directement de Wenn : dans Wenn → Réglages → « Lier à Orbit », copier le jeton, puis le coller dans Orbit → Réglages. Le widget se met à jour dès qu'une saisie est faite dans Wenn.
+- Réglages : « Lier mon/ma partenaire », « Relier un autre de mes téléphones » et « Délier ce téléphone ». L'image de thème se choisit maintenant sur chaque téléphone.
 
 ## v1.0.40 — 2026-09-30
 - « Ensemble depuis » compte maintenant des durées pleines : ensemble depuis le 15 décembre, on voit « 9 mois, 15 jours » le 30 septembre (et plus « 1 an, 15 jours »).

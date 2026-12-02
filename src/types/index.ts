@@ -1,24 +1,14 @@
-export interface Profile {
-  id: string;
-  email: string | null;
-  display_name: string | null;
-  theme_image_url: string | null;
-  theme_seed_color: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
+/** Espace partagé (households du Worker Orbit ; ids repris de l'ancienne table couples). */
 export interface Couple {
   id: string;
   owner_id: string;
   partner_id: string | null;
-  invite_code: string;
   name: string;
   together_since: string | null;
   created_at: string;
 }
 
-/** Catégories par défaut, semées pour chaque nouveau couple (voir useEventCategories.ts). */
+/** Catégories par défaut, semées pour chaque nouvel espace (par le Worker, worker/src/index.ts). */
 export const DEFAULT_EVENT_CATEGORIES: { name: string; color: string }[] = [
   { name: "Rendez-vous", color: "#6750a4" },
   { name: "Anniversaire", color: "#b3261e" },
@@ -241,12 +231,8 @@ export interface OrbitTask {
   due_date: string | null;
   recurrence: TaskRecurrence;
   recurrence_interval: number;
-  /**
-   * Jour d'ancrage d'une tâche mensuelle (« le 31 »), colonne FACULTATIVE :
-   * absente de la ligne tant que la migration correspondante n'est pas
-   * passée — voir lib/taskRecurrence.ts et useTasks.ts.
-   */
-  recurrence_day?: number | null;
+  /** Jour d'ancrage d'une tâche mensuelle (« le 31 »), voir lib/taskRecurrence.ts. */
+  recurrence_day: number | null;
   done: boolean;
   done_at: string | null;
   created_by: string;

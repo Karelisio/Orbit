@@ -59,6 +59,12 @@ jobs:
               IFS='.' read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
               TAG="v$(( 10#$MAJOR )).$(( 10#$MINOR )).$(( 10#$PATCH + 1 ))"
             fi
+            # VERSION (X.Y.0) : plancher pour un saut de majeur/mineur ; ignoré
+            # dès qu'un tag l'a atteint (on reprend alors patch + 1).
+            FLOOR=$(tr -d '[:space:]' < VERSION 2>/dev/null || true)
+            if [[ "$FLOOR" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n%s\n' "${TAG#v}" "$FLOOR" | sort -V | tail -n1)" = "$FLOOR" ] && [ "${TAG#v}" != "$FLOOR" ]; then
+              TAG="v$FLOOR"
+            fi
             if [ "$GITHUB_REF" = "refs/heads/main" ]; then
               RELEASE=true
               # Job relancé sur un commit déjà publié : simple build.
@@ -114,10 +120,22 @@ jobs:
       - name: Type check & smoke tests
         run: npm run check
 
-      - name: Build React frontend
+      # Firebase (push FCM de synchro et du cycle Wenn) : google-services.json
+      # est gitignored, décodé depuis le secret GOOGLE_SERVICES_JSON (base64).
+      # Sans lui, l'app marche quand même (synchro à l'ouverture), sans push.
+      - name: Configurer Firebase (google-services.json)
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+            echo "VITE_FCM_ENABLED=1" >> "$GITHUB_ENV"
+            echo "google-services.json écrit."
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON absent : pas de push FCM."
+          fi
+
+      - name: Build React frontend
         run: npm run build
 
       - name: Sync Capacitor (Android)

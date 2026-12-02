@@ -2,7 +2,6 @@ import { Navigate, HashRouter, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import { CoupleProvider, useCouple } from "./context/CoupleContext";
 import Login from "./pages/Login";
-import Onboarding from "./pages/Onboarding";
 import Home from "./pages/Home";
 import Calendar from "./pages/Calendar";
 import Tasks from "./pages/Tasks";
@@ -34,23 +33,21 @@ function AppShell() {
 
 function CoupleGate() {
   const { couple, loading } = useCouple();
-  if (loading) return <div className="center-screen">Chargement...</div>;
-  if (!couple) return <Onboarding />;
+  if (loading || !couple) return <div className="center-screen">Chargement...</div>;
   // PreferencesProvider est monté plus haut (main.tsx) : le thème en dépend.
   return <AppShell />;
 }
 
 export default function App() {
-  const { session, loading } = useAuth();
+  const { device } = useAuth();
 
   return (
     <HashRouter>
-      {loading ? (
-        <div className="center-screen">Chargement...</div>
-      ) : !session ? (
+      {!device ? (
         <Login />
       ) : (
-        <CoupleProvider>
+        // Clé : un autre appareil appairé repart d'un état propre.
+        <CoupleProvider key={device.member_id}>
           <CoupleGate />
         </CoupleProvider>
       )}

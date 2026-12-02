@@ -1,7 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { App } from "@capacitor/app";
-import { supabase } from "../lib/supabase";
-import { purgeLocalSpaceData } from "../lib/localData";
+import { api } from "../lib/api";
+import { configureSync, requestSync, syncNow, type SpaceInfo } from "../lib/syncEngine";
+import { startPush } from "../lib/push";
+import { refreshCycle, registerCycleFcm } from "../lib/wennCycle";
+import { showToast } from "../lib/toast";
 import { useAuth } from "./AuthContext";
 import type { Couple } from "../types";
 
@@ -10,8 +13,8 @@ interface CoupleContextValue {
   role: "owner" | "partner" | null;
   partnerId: string | null;
   loading: boolean;
-  createCouple: (name: string) => Promise<{ error: string | null }>;
-  joinCouple: (inviteCode: string) => Promise<{ error: string | null }>;
+  /** Code à 6 chiffres (10 min, usage unique) : pour le/la partenaire (titulaire), ou pour un autre appareil à soi (forMe). */
+  createPairingCode: (forMe: boolean) => Promise<{ code: string | null; error: string | null }>;
   leaveCouple: () => Promise<{ error: string | null }>;
   renameCouple: (name: string) => Promise<{ error: string | null }>;
   setTogetherSince: (date: string | null) => Promise<{ error: string | null }>;
@@ -20,166 +23,148 @@ interface CoupleContextValue {
 
 const CoupleContext = createContext<CoupleContextValue | undefined>(undefined);
 
-function coupleCacheKey(userId: string): string {
-  return `orbit-couple-cache-${userId}`;
+function coupleCacheKey(memberId: string): string {
+  return `orbit-couple-cache-${memberId}`;
 }
 
-function readCoupleCache(userId: string): Couple | null {
+function readCoupleCache(memberId: string): Couple | null {
   try {
-    const raw = localStorage.getItem(coupleCacheKey(userId));
+    const raw = localStorage.getItem(coupleCacheKey(memberId));
     return raw ? (JSON.parse(raw) as Couple) : null;
   } catch {
     return null;
   }
 }
 
-function writeCoupleCache(userId: string, couple: Couple): void {
+function writeCoupleCache(memberId: string, couple: Couple): void {
   try {
-    localStorage.setItem(coupleCacheKey(userId), JSON.stringify(couple));
+    localStorage.setItem(coupleCacheKey(memberId), JSON.stringify(couple));
   } catch {
     // stockage indisponible : tant pis, pas de cache hors-ligne cette fois
   }
 }
 
+function toCouple(space: SpaceInfo): Couple {
+  return {
+    id: space.couple.id,
+    name: space.couple.name,
+    together_since: space.couple.together_since,
+    created_at: space.couple.created_at,
+    owner_id: space.couple.owner_id ?? "",
+    partner_id: space.couple.partner_id,
+  };
+}
+
 /**
- * Orbit réutilise directement la table `couples` de Wenn comme source de
- * vérité pour le lien de couple : même projet Supabase, mêmes comptes —
- * pas de second système d'invitation à maintenir en parallèle. Si le couple
- * est déjà lié côté Wenn, il l'est automatiquement ici.
+ * Espace partagé (Worker Orbit) de l'appareil appairé : infos de l'espace
+ * (GET /me, et à chaque sync), sync des données (syncEngine) et push FCM.
+ * Déclencheurs de sync : montage, `online`, retour au premier plan, push
+ * {type:"sync"}. Le cycle (Wenn) est relu aux mêmes moments et sur push
+ * {type:"cycle"}. Un 401 = appareil délié ou espace supprimé → tout est
+ * effacé du téléphone.
  */
 export function CoupleProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  // L'id et pas l'objet `user` : Supabase recrée ce dernier à chaque
-  // événement d'auth (TOKEN_REFRESHED environ toutes les heures), ce qui
-  // relançait le chargement — et CoupleGate démontait alors toute l'app.
-  const userId = user?.id ?? null;
-  const [couple, setCouple] = useState<Couple | null>(null);
-  const [loading, setLoading] = useState(true);
-  // Compte pour lequel l'espace a déjà été chargé une première fois.
-  const loadedForRef = useRef<string | null>(null);
+  const { device, forgetDevice } = useAuth();
+  const memberId = device?.member_id ?? null;
+  const [couple, setCouple] = useState<Couple | null>(() => (memberId ? readCoupleCache(memberId) : null));
+  const [loading, setLoading] = useState(() => !(memberId && readCoupleCache(memberId)));
 
-  const loadCouple = useCallback(async () => {
-    if (!userId) {
-      loadedForRef.current = null;
-      setCouple(null);
+  const onSpace = useCallback(
+    (space: SpaceInfo) => {
+      const next = toCouple(space);
+      setCouple(next);
       setLoading(false);
-      return;
-    }
-    // Écran « Chargement... » seulement au premier chargement (ou changement
-    // de compte) : les rechargements suivants se font en silence, sans
-    // démonter l'app (feuille d'édition ouverte perdue, etc.).
-    if (loadedForRef.current !== userId) {
-      setLoading(true);
-      // Affichage immédiat depuis le dernier couple connu (lancement hors
-      // ligne) pendant que le réseau répond, ou à la place s'il ne répond pas.
-      setCouple(readCoupleCache(userId));
-    }
-    try {
-      const { data, error } = await supabase
-        .from("couples")
-        .select("*")
-        .or(`owner_id.eq.${userId},partner_id.eq.${userId}`)
-        .maybeSingle();
-      if (!error) {
-        setCouple((data as Couple) ?? null);
-        if (data) writeCoupleCache(userId, data as Couple);
-        // Plus d'espace pour ce compte (quitté ou supprimé depuis l'autre
-        // téléphone) alors que ce téléphone en gardait une copie : on efface
-        // tout ce qui en restait ici (sinon réaffiché au lancement hors ligne).
-        else if (readCoupleCache(userId)) purgeLocalSpaceData();
-      }
-    } catch {
-      // hors ligne : on garde le cache déjà affiché s'il existe
-    } finally {
-      loadedForRef.current = userId;
-      setLoading(false);
-    }
-  }, [userId]);
+      if (memberId) writeCoupleCache(memberId, next);
+    },
+    [memberId]
+  );
+
+  const onUnauthorized = useCallback(() => {
+    showToast("Ce téléphone n'est plus relié à l'espace.");
+    forgetDevice();
+  }, [forgetDevice]);
+
+  const loadSpace = useCallback(async () => {
+    if (!device) return;
+    const res = await api<SpaceInfo>("GET", "/me", { token: device.token });
+    if (res.status === 401) onUnauthorized();
+    else if (res.data) onSpace(res.data);
+    // hors ligne : on garde le cache déjà affiché ; sans cache, on ne bloque pas l'écran
+    else setLoading(false);
+  }, [device, onSpace, onUnauthorized]);
 
   useEffect(() => {
-    loadCouple();
-  }, [loadCouple]);
+    if (!device) return;
+    configureSync({ householdId: device.household_id, token: device.token, onSpace, onUnauthorized });
+    void loadSpace();
+    void syncNow();
+    void refreshCycle();
+  }, [device, onSpace, onUnauthorized, loadSpace]);
 
-  // Retour au premier plan : rechargement silencieux, pour rattraper un
-  // changement fait pendant que l'app dormait (espace supprimé ou quitté par
-  // l'autre, date modifiée...).
+  // Retour au premier plan et retour du réseau : rattrape ce que l'autre a
+  // fait pendant ce temps (et envoie ce qui attendait hors ligne).
   useEffect(() => {
+    if (!device) return;
+    const resume = () => {
+      requestSync(0);
+      void refreshCycle();
+    };
     const listener = App.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) loadCouple();
+      if (isActive) resume();
     });
+    window.addEventListener("online", resume);
     return () => {
       void listener.then((handle) => handle.remove());
+      window.removeEventListener("online", resume);
     };
-  }, [loadCouple]);
+  }, [device]);
 
+  // Push FCM : jeton envoyé au Worker Orbit (sync) et à Wenn (cycle).
   useEffect(() => {
-    if (!couple) return;
-    // Nom de canal unique (comme useRealtimeCollection) : sur un remontage
-    // rapide, Supabase réutiliserait le canal précédent encore en cours de
-    // fermeture et le .on() suivant lèverait « tried to subscribe multiple
-    // times ».
-    const channel = supabase
-      .channel(`orbit-couple-${couple.id}-${Math.random().toString(36).slice(2)}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "couples", filter: `id=eq.${couple.id}` },
-        (payload) => setCouple(payload.new as Couple)
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [couple?.id]);
+    if (!device) return;
+    return startPush(
+      (fcmToken) => {
+        void api("PUT", "/device/fcm", { token: device.token, body: { fcm_token: fcmToken } });
+        void registerCycleFcm(fcmToken);
+      },
+      (type) => {
+        if (type === "sync") requestSync(0);
+        else if (type === "cycle") void refreshCycle();
+      }
+    );
+  }, [device]);
 
-  async function createCouple(name: string) {
-    if (!user) return { error: "Non connecté" };
-    const { data, error } = await supabase.from("couples").insert({ owner_id: user.id, name }).select().single();
-    if (error) return { error: error.message };
-    setCouple(data as Couple);
-    return { error: null };
-  }
-
-  async function joinCouple(inviteCode: string) {
-    // Code stocké en minuscules (affiché en majuscules par CSS) : un clavier
-    // qui capitalise la saisie le rendait « invalide ».
-    const { data, error } = await supabase.rpc("join_couple", { p_invite_code: inviteCode.trim().toLowerCase() });
-    if (error) return { error: error.message };
-    setCouple(data as Couple);
-    return { error: null };
+  async function createPairingCode(forMe: boolean) {
+    if (!device) return { code: null, error: "Appareil non relié" };
+    const res = await api<{ code: string }>("POST", "/pair/code", { token: device.token, body: { for_me: forMe } });
+    return { code: res.data?.code ?? null, error: res.data ? null : (res.error ?? "Erreur inconnue") };
   }
 
   async function leaveCouple() {
-    const { error } = await supabase.rpc("leave_couple");
-    if (error) return { error: error.message };
+    if (!device) return { error: "Appareil non relié" };
+    const res = await api("POST", "/leave", { token: device.token });
+    if (res.error && res.status !== 401) return { error: res.error };
     setCouple(null);
-    purgeLocalSpaceData();
+    forgetDevice();
+    return { error: null };
+  }
+
+  async function updateCouple(body: Record<string, string | null>) {
+    if (!device) return { error: "Appareil non relié" };
+    const res = await api<SpaceInfo>("PUT", "/couple", { token: device.token, body });
+    if (!res.data) return { error: res.error ?? "Erreur inconnue" };
+    onSpace(res.data);
     return { error: null };
   }
 
   async function renameCouple(name: string) {
-    if (!couple) return { error: "Aucun couple lié" };
     const trimmed = name.trim();
     if (!trimmed) return { error: "Le nom ne peut pas être vide" };
-    const { data, error } = await supabase.from("couples").update({ name: trimmed }).eq("id", couple.id).select().single();
-    if (error) return { error: error.message };
-    setCouple(data as Couple);
-    return { error: null };
+    return updateCouple({ name: trimmed });
   }
 
-  async function setTogetherSince(date: string | null) {
-    if (!couple) return { error: "Aucun couple lié" };
-    // RPC plutôt qu'un update direct : seule la titulaire a une policy UPDATE
-    // sur `couples`, l'update du/de la partenaire ne touchait donc aucune
-    // ligne. set_together_since() (SECURITY DEFINER) l'autorise aux deux.
-    const { data, error } = await supabase.rpc("set_together_since", { p_date: date });
-    if (error) return { error: error.message };
-    const updated = data as Couple | null;
-    if (updated?.id) setCouple(updated);
-    return { error: null };
-  }
-
-  const role: "owner" | "partner" | null = !couple || !user ? null : couple.owner_id === user.id ? "owner" : "partner";
-  const partnerId = !couple || !user ? null : couple.owner_id === user.id ? couple.partner_id : couple.owner_id;
+  const role = device?.role ?? null;
+  const partnerId = !couple || !memberId ? null : couple.owner_id === memberId ? couple.partner_id : couple.owner_id;
 
   return (
     <CoupleContext.Provider
@@ -188,12 +173,11 @@ export function CoupleProvider({ children }: { children: ReactNode }) {
         role,
         partnerId,
         loading,
-        createCouple,
-        joinCouple,
+        createPairingCode,
         leaveCouple,
         renameCouple,
-        setTogetherSince,
-        refresh: loadCouple,
+        setTogetherSince: (date) => updateCouple({ together_since: date }),
+        refresh: loadSpace,
       }}
     >
       {children}
