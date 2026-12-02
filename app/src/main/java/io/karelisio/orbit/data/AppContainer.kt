@@ -25,8 +25,13 @@ import io.karelisio.orbit.push.PushTokenManager
 import io.karelisio.orbit.push.fetchFcmToken
 import io.karelisio.orbit.push.isFirebaseReady
 import io.karelisio.orbit.reminders.ReminderScheduler
+import io.karelisio.orbit.update.ApkDownloader
+import io.karelisio.orbit.update.ApkInstaller
+import io.karelisio.orbit.update.UpdateChecker
+import io.karelisio.orbit.update.UpdateManager
 import io.karelisio.orbit.wenn.WennApi
 import io.karelisio.orbit.wenn.WennRepository
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -191,6 +196,20 @@ class AppContainer(context: Context) {
             appContext, sessionStore, wennTokenStore,
             // Session reprise : jeton FCM toujours renvoyé une fois.
             onSessionRestored = { pushTokens.clearSent() }
+        )
+    }
+
+    /** Mises à jour in-app (releases GitHub, PackageInstaller). */
+    val updateManager: UpdateManager by lazy {
+        val http = UpdateChecker.httpClient()
+        UpdateManager(
+            context = appContext,
+            prefs = prefsStore,
+            checker = UpdateChecker(BuildConfig.GITHUB_REPO, http),
+            downloader = ApkDownloader(http, File(appContext.cacheDir, "updates")),
+            installer = ApkInstaller(appContext),
+            scope = appScope,
+            currentVersion = BuildConfig.VERSION_NAME
         )
     }
 

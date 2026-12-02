@@ -9,6 +9,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Mises à jour in-app (PackageInstaller) et exclusion de l'optimisation
+         batterie (sync et widgets à jour, surtout sur Honor/MagicOS). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Visibilité des paquets (Android 11+) : gestionnaires de démarrage
+         Honor/Huawei ouverts depuis l'onboarding et Réglages > Autorisations. -->
+    <queries>
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.huawei.systemmanager" />
+    </queries>
 
     <application
         android:name=".OrbitApp"
@@ -44,10 +55,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Seul receveur FCM (push data "sync" du Worker Orbit, "cycle" de
-             Wenn). Le FirebaseMessagingService déclaré par la bibliothèque
-             (priorité -500) n'est que le repli, jamais choisi tant que
-             celui-ci existe. -->
         <!-- Alarme d'un rappel : affiche la notification. -->
         <receiver
             android:name=".reminders.ReminderReceiver"
@@ -66,6 +73,10 @@
             </intent-filter>
         </receiver>
 
+        <!-- Seul receveur FCM (push data "sync" du Worker Orbit, "cycle" de
+             Wenn). Le FirebaseMessagingService déclaré par la bibliothèque
+             (priorité -500) n'est que le repli, jamais choisi tant que
+             celui-ci existe. -->
         <service
             android:name=".push.OrbitFcmService"
             android:exported="false">
@@ -73,5 +84,11 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Résultat des sessions PackageInstaller (mise à jour in-app) :
+             atteint seulement par le PendingIntent de l'appli. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

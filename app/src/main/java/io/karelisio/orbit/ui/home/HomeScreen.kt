@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,12 +59,14 @@ import io.karelisio.orbit.logic.CyclePhase
 import io.karelisio.orbit.logic.CycleStatus
 import io.karelisio.orbit.logic.cycleDetailLabel
 import io.karelisio.orbit.logic.cyclePhaseLabel
+import io.karelisio.orbit.ui.LocalAppContainer
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.Dot
 import io.karelisio.orbit.ui.components.EmptyText
 import io.karelisio.orbit.ui.components.ListCard
 import io.karelisio.orbit.ui.components.SectionTitle
 import io.karelisio.orbit.ui.components.ShapeBadge
+import io.karelisio.orbit.ui.components.rememberPermissionStatus
 import io.karelisio.orbit.ui.components.screenInsets
 import io.karelisio.orbit.ui.journal.JournalNoteUi
 import io.karelisio.orbit.ui.navigation.LocalBottomBarSpace
@@ -143,8 +147,24 @@ private fun HomeHeader(onOpenSettings: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f)
         )
-        FilledTonalIconButton(shapes = IconButtonDefaults.shapes(), onClick = onOpenSettings) {
-            Icon(Icons.Rounded.Settings, contentDescription = "Réglages")
+        SettingsButton(onOpenSettings)
+    }
+}
+
+/** Bouton Réglages, avec pastille si une mise à jour attend ou si les rappels sont compromis (autorisation). */
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    val permissions = rememberPermissionStatus()
+    val update by LocalAppContainer.current.updateManager.available.collectAsStateWithLifecycle()
+    val attention = permissions.needsAttention || update != null
+    val label = when {
+        update != null -> "Réglages (mise à jour disponible)"
+        attention -> "Réglages (autorisation à vérifier)"
+        else -> "Réglages"
+    }
+    FilledTonalIconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick) {
+        BadgedBox(badge = { if (attention) Badge() }) {
+            Icon(Icons.Rounded.Settings, contentDescription = label)
         }
     }
 }

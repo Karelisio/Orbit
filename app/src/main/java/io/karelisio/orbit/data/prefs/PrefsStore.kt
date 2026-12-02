@@ -38,8 +38,9 @@ enum class WidgetFontScale(val key: String, val label: String, val factor: Float
 /**
  * Réglages de CET appareil (SharedPreferences privées "orbit_prefs"), jamais
  * synchronisés entre les deux téléphones, et gardés quand l'espace est
- * quitté (comme le localStorage de l'appli web). Lus de façon synchrone à la
- * création : le thème est connu dès la première image (pas de flash).
+ * quitté (comme le localStorage de l'appli web), tout comme l'onboarding et
+ * l'état des mises à jour. Lus de façon synchrone à la création : le thème
+ * est connu dès la première image (pas de flash).
  */
 class PrefsStore(private val prefs: SharedPreferences) {
 
@@ -74,6 +75,29 @@ class PrefsStore(private val prefs: SharedPreferences) {
 
     private val _widgetFontScale = MutableStateFlow(WidgetFontScale.fromKey(prefs.getString(KEY_WIDGET_FONT, null)))
     val widgetFontScale: StateFlow<WidgetFontScale> = _widgetFontScale.asStateFlow()
+
+    private val _onboardingDone = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
+    /** Onboarding (installation neuve) terminé, ou sauté (session déjà là, reprise Capacitor). */
+    val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
+
+    fun setOnboardingDone() = putBoolean(KEY_ONBOARDING_DONE, true, _onboardingDone)
+
+    // --- Mises à jour in-app ------------------------------------------------
+
+    /** Dernière vérification automatique (ms epoch, 0 = jamais). */
+    var lastUpdateCheckAt: Long
+        get() = prefs.getLong(KEY_UPDATE_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_UPDATE_CHECK_AT, value) }
+
+    /** Version remise à plus tard (« Plus tard ») : plus proposée d'office. */
+    var ignoredUpdateTag: String?
+        get() = prefs.getString(KEY_UPDATE_IGNORED_TAG, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_UPDATE_IGNORED_TAG) else putString(KEY_UPDATE_IGNORED_TAG, value) }
+
+    /** Dernière mise à jour trouvée (JSON de `UpdateInfo`), gardée entre deux lancements. */
+    var availableUpdateJson: String?
+        get() = prefs.getString(KEY_UPDATE_AVAILABLE, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_UPDATE_AVAILABLE) else putString(KEY_UPDATE_AVAILABLE, value) }
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit { putString(KEY_THEME_MODE, mode.name) }
@@ -119,6 +143,10 @@ class PrefsStore(private val prefs: SharedPreferences) {
         private const val KEY_PERIOD_CALENDAR = "show_period_in_calendar"
         private const val KEY_PERIOD_WIDGET = "show_period_in_widget"
         private const val KEY_WIDGET_FONT = "widget_font_scale"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_UPDATE_CHECK_AT = "update_last_check_at"
+        private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag"
+        private const val KEY_UPDATE_AVAILABLE = "update_available"
 
         private fun homeKey(section: HomeSection) = "home_section_${section.key}"
         private fun navKey(tab: NavTab) = "nav_tab_${tab.key}"

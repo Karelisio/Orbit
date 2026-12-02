@@ -54,6 +54,28 @@ class PrefsStoreTest {
     }
 
     @Test
+    fun onboardingAndUpdateStateArePersisted() {
+        val prefs = FakeSharedPreferences()
+        PrefsStore(prefs).apply {
+            assertFalse(onboardingDone.value)
+            assertEquals(0L, lastUpdateCheckAt)
+            assertNull(ignoredUpdateTag)
+            assertNull(availableUpdateJson)
+            setOnboardingDone()
+            lastUpdateCheckAt = 1_800_000_000_000L
+            ignoredUpdateTag = "v1.2.0"
+            availableUpdateJson = "{}"
+        }
+        val reread = PrefsStore(prefs)
+        assertTrue(reread.onboardingDone.value)
+        assertEquals(1_800_000_000_000L, reread.lastUpdateCheckAt)
+        assertEquals("v1.2.0", reread.ignoredUpdateTag)
+        assertEquals("{}", reread.availableUpdateJson)
+        reread.availableUpdateJson = null
+        assertNull(PrefsStore(prefs).availableUpdateJson)
+    }
+
+    @Test
     fun homeTabIsAlwaysVisible() {
         assertEquals(listOf(TopLevelDestination.HOME), visibleDestinations(emptySet()))
         assertEquals(

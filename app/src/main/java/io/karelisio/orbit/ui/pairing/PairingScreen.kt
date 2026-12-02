@@ -52,13 +52,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.karelisio.orbit.ui.orbitViewModel
 
-/** Premier lancement (ou après avoir quitté l'espace) : créer l'espace ou le rejoindre avec un code. */
+/**
+ * Créer l'espace ou le rejoindre avec un code : écran seul (après avoir
+ * quitté l'espace, reprise Capacitor perdue) ou page de l'onboarding (avec
+ * son propre [title] / [subtitle]).
+ */
 @Composable
-fun PairingScreen() {
+fun PairingScreen(title: String = "Orbit", subtitle: String = "Votre calendrier à deux.") {
     val viewModel = orbitViewModel { PairingViewModel(it.sessionStore) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     PairingContent(
         state = state,
+        title = title,
+        subtitle = subtitle,
         onSpaceNameChange = viewModel::onSpaceNameChange,
         onCodeChange = viewModel::onCodeChange,
         onJoin = viewModel::join,
@@ -69,6 +75,8 @@ fun PairingScreen() {
 @Composable
 private fun PairingContent(
     state: PairingUiState,
+    title: String,
+    subtitle: String,
     onSpaceNameChange: (String) -> Unit,
     onCodeChange: (String) -> Unit,
     onJoin: () -> Unit,
@@ -87,14 +95,16 @@ private fun PairingContent(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "Orbit",
+                    title,
                     style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
                 )
                 Text(
-                    "Votre calendrier à deux.",
+                    subtitle,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
 

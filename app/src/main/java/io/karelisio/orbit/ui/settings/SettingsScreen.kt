@@ -99,6 +99,7 @@ import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.ConfirmDialog
 import io.karelisio.orbit.ui.components.DateField
 import io.karelisio.orbit.ui.components.SwitchRow
+import io.karelisio.orbit.ui.components.rememberPermissionStatus
 import io.karelisio.orbit.ui.components.screenInsets
 import io.karelisio.orbit.ui.isDeleteConfirmation
 import io.karelisio.orbit.ui.leaveMessage
@@ -109,7 +110,7 @@ import io.karelisio.orbit.ui.unlinkMessage
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
-/** Réglages : espace, Wenn, apparence, calendrier et widgets, fermeture brutale (autorisations et mises à jour : jalon 5b). */
+/** Réglages : espace, Wenn, apparence, calendrier et widgets, autorisations, mises à jour, fermeture brutale. */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val viewModel = orbitViewModel { SettingsViewModel(it) }
@@ -134,6 +135,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val showPeriodInCalendar by viewModel.showPeriodInCalendar.collectAsStateWithLifecycle()
     val showPeriodInWidget by viewModel.showPeriodInWidget.collectAsStateWithLifecycle()
     val widgetFontScale by viewModel.widgetFontScale.collectAsStateWithLifecycle()
+    val updateCheck by viewModel.updateCheck.collectAsStateWithLifecycle()
+    val permissions = rememberPermissionStatus()
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
 
@@ -238,9 +241,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 FontScalePicker(widgetFontScale, viewModel::setWidgetFontScale)
             }
 
-            // Jalon 5b : notifications + « Alarmes et rappels », mise à jour in-app.
-            SettingsSection("Autorisations") { ComingSoon() }
-            SettingsSection("Mises à jour") { ComingSoon() }
+            SettingsSection("Autorisations") { PermissionSettings(permissions) }
+            SettingsSection("Mises à jour") {
+                UpdateSettings(
+                    version = viewModel.currentVersion,
+                    autoCheck = viewModel.autoUpdateCheck,
+                    state = updateCheck,
+                    onCheck = viewModel::checkForUpdate,
+                    onShow = viewModel::showUpdate
+                )
+            }
             SettingsSection("Dernière fermeture brutale") {
                 CrashSettings(crash, onCopied = viewModel::markCrashSeen, onClear = viewModel::clearCrash)
             }
@@ -315,11 +325,6 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 @Composable
 private fun HintText(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun ComingSoon() {
-    HintText("Bientôt disponible.")
 }
 
 @Composable

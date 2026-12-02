@@ -16,6 +16,7 @@ import io.karelisio.orbit.data.prefs.WidgetFontScale
 import io.karelisio.orbit.ui.OrbitScreenViewModel
 import io.karelisio.orbit.ui.theme.ThemeMode
 import io.karelisio.orbit.ui.userMessage
+import io.karelisio.orbit.update.UpdateCheckState
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,7 @@ fun crashUi(report: CrashReport, unseen: Boolean): CrashUi = CrashUi(
     unseen = unseen
 )
 
-/** Réglages : espace, Wenn, apparence, calendrier et widgets (préférences de CET appareil), fermeture brutale. */
+/** Réglages : espace, Wenn, apparence, calendrier et widgets (préférences de CET appareil), mises à jour, fermeture brutale. */
 class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewModel() {
     private val repository = container.repository
     private val prefs = container.prefsStore
@@ -315,4 +316,17 @@ class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewMo
     fun setShowPeriodInCalendar(value: Boolean) = prefs.setShowPeriodInCalendar(value)
     fun setShowPeriodInWidget(value: Boolean) = prefs.setShowPeriodInWidget(value)
     fun setWidgetFontScale(scale: WidgetFontScale) = prefs.setWidgetFontScale(scale)
+
+    // --- Mises à jour -------------------------------------------------------
+
+    private val updates = container.updateManager
+
+    val updateCheck: StateFlow<UpdateCheckState> = updates.checkState
+    val currentVersion: String = updates.currentVersion
+    val autoUpdateCheck: Boolean = updates.autoCheckEnabled
+
+    fun checkForUpdate() = updates.checkNow()
+
+    /** Rouvre la feuille de la mise à jour connue (même remise à plus tard). */
+    fun showUpdate() = updates.showPrompt()
 }
