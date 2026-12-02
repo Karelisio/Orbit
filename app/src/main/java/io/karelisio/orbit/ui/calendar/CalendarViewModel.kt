@@ -1,0 +1,164 @@
+package io.karelisio.orbit.ui.calendar
+
+import androidx.lifecycle.viewModelScope
+import io.karelisio.orbit.data.AppContainer
+import io.karelisio.orbit.data.api.SpaceInfo
+import io.karelisio.orbit.data.model.OrbitEvent
+import io.karelisio.orbit.data.model.OrbitEventCategory
+import io.karelisio.orbit.data.model.OrbitTask
+import io.karelisio.orbit.data.model.timing
+import io.karelisio.orbit.data.prefs.SpaceStore
+import io.karelisio.orbit.logic.EventTiming
+import io.karelisio.orbit.logic.WennSummary
+import io.karelisio.orbit.logic.eventDisplayColor
+import io.karelisio.orbit.logic.eventTimeRange
+import io.karelisio.orbit.logic.parseTimestamp
+import io.karelisio.orbit.ui.OrbitScreenViewModel
+import io.karelisio.orbit.ui.userMessage
+import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+
+/** Événement prêt à afficher (dates lues une fois, couleur résolue). */
+data class CalendarEventUi(
+    val event: OrbitEvent,
+    val timing: EventTiming,
+    val colorHex: String,
+    val birthday: Boolean,
+    val timeRange: String,
+)
+
+data class CalendarUiState(
+    val loaded: Boolean = false,
+    val events: List<CalendarEventUi> = emptyList(),
+    /** Tâches en attente avec échéance, par date « aaaa-mm-jj ». */
+    val tasksByDay: Map<String, List<OrbitTask>> = emptyMap(),
+    val summary: WennSummary? = null,
+    val showPeriod: Boolean = true,
+    val categories: List<OrbitEventCategory> = emptyList(),
+    val memberId: String? = null,
+    val partnerId: String? = null,
+)
+
+/** EventSheet ouverte : événement modifié (null = nouveau), saisie et état. */
+data class EventSheetState(
+    val eventId: String?,
+    val form: EventForm,
+    val error: String? = null,
+    val saving: Boolean = false,
+    val confirmDelete: Boolean = false,
+)
+
+class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewModel() {
+    private val repository = container.repository
+
+    private val _selected = MutableStateFlow(LocalDate.now())
+    val selected: StateFlow<LocalDate> = _selected.asStateFlow()
+
+    private val _sheet = MutableStateFlow<EventSheetState?>(null)
+    val sheet: StateFlow<EventSheetState?> = _sheet.asStateFlow()
+
+    private val rows = combine(repository.events, repository.tasks, repository.eventCategories, ::Triple)
+    private val context = combine(
+        container.spaceStore.space,
+        container.sessionStore.session,
+        container.wennRepository.summary,
+        container.prefsStore.showPeriodInCalendar
+    ) { space, session, summary, showPeriod ->
+        CalendarContext(space, session?.memberId, summary, showPeriod)
+    }
+
+    val state: StateFlow<CalendarUiState> = combine(rows, context) { (events, tasks, categories), ctx ->
+        val ownerId = ctx.space?.couple?.ownerId
+        val partnerId = ctx.space?.couple?.partnerId
+        CalendarUiState(
+            loaded = true,
+            events = events.mapNotNull { event ->
+                val timing = event.timing() ?: return@mapNotNull null
+                CalendarEventUi(
+                    event = event,
+                    timing = timing,
+                    colorHex = eventDisplayColor(event.assignedTo, event.color, ownerId, partnerId),
+                    birthday = event.category == BIRTHDAY_CATEGORY,
+                    timeRange = eventTimeRange(timing.startsAt, parseTimestamp(event.endsAt), event.allDay)
+                )
+            },
+            tasksByDay = tasks.filter { !it.done && it.dueDate != null }.groupBy { it.dueDate!! },
+            summary = ctx.summary,
+            showPeriod = ctx.showPeriod,
+            categories = categories,
+            memberId = ctx.memberId,
+            partnerId = SpaceStore.partnerOf(ctx.space, ctx.memberId)
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
+
+    fun select(date: LocalDate) {
+        _selected.value = date
+    }
+
+    fun toggleTask(id: String) = launchAction { repository.toggleTask(id) }
+
+    // --- EventSheet -------------------------------------------------------
+
+    fun openNew() {
+        _sheet.value = EventSheetState(eventId = null, form = EventForm.newOn(_selected.value))
+    }
+
+    fun openEdit(event: OrbitEvent) {
+        _sheet.value = EventSheetState(eventId = event.id, form = EventForm.fromEvent(event))
+    }
+
+    fun closeSheet() {
+        _sheet.value = null
+    }
+
+    fun updateForm(transform: (EventForm) -> EventForm) {
+        _sheet.update { it?.copy(form = transform(it.form), error = null) }
+    }
+
+    fun save() {
+        val current = _sheet.value ?: return
+        if (current.saving) return
+        val colors = state.value.categories.associate { it.name to it.color }
+        val draft = current.form.toDraft({ colors[it] }).getOrElse { error ->
+            _sheet.update { it?.copy(error = error.message) }
+            return
+        }
+        _sheet.update { it?.copy(saving = true, error = null) }
+        launchAction(onError = { e -> _sheet.update { it?.copy(saving = false, error = userMessage(e)) } }) {
+            if (current.eventId == null) repository.createEvent(draft) else repository.updateEvent(current.eventId, draft)
+            _sheet.value = null
+        }
+    }
+
+    fun askDelete(ask: Boolean) {
+        _sheet.update { it?.copy(confirmDelete = ask) }
+    }
+
+    fun delete() {
+        val id = _sheet.value?.eventId ?: return
+        _sheet.value = null
+        launchAction { repository.deleteEvent(id) }
+    }
+
+    /** Catégorie créée à la volée, aussitôt choisie dans la saisie. */
+    fun addCategory(name: String, color: String, onAdded: () -> Unit) {
+        launchAction(onError = { e -> _sheet.update { it?.copy(error = userMessage(e)) } }) {
+            val category = repository.addEventCategory(name, color)
+            updateForm { it.selectCategory(category.name) }
+            onAdded()
+        }
+    }
+
+    private data class CalendarContext(
+        val space: SpaceInfo?,
+        val memberId: String?,
+        val summary: WennSummary?,
+        val showPeriod: Boolean,
+    )
+}

@@ -1,0 +1,339 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package io.karelisio.orbit.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.karelisio.orbit.R
+import io.karelisio.orbit.data.model.OrbitTask
+import io.karelisio.orbit.data.prefs.HomeSection
+import io.karelisio.orbit.logic.CyclePhase
+import io.karelisio.orbit.logic.CycleStatus
+import io.karelisio.orbit.logic.cycleDetailLabel
+import io.karelisio.orbit.logic.cyclePhaseLabel
+import io.karelisio.orbit.ui.components.CollectMessages
+import io.karelisio.orbit.ui.components.Dot
+import io.karelisio.orbit.ui.components.SectionTitle
+import io.karelisio.orbit.ui.components.ShapeBadge
+import io.karelisio.orbit.ui.components.screenInsets
+import io.karelisio.orbit.ui.navigation.LocalBottomBarSpace
+import io.karelisio.orbit.ui.orbitViewModel
+import io.karelisio.orbit.ui.theme.rememberPersonColors
+
+@Composable
+fun HomeScreen(onOpenSettings: () -> Unit, onOpenCalendar: () -> Unit, onOpenTasks: () -> Unit) {
+    val viewModel = orbitViewModel { HomeViewModel(it) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    CollectMessages(viewModel.messages, snackbarHostState)
+
+    Scaffold(
+        contentWindowInsets = screenInsets(),
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = LocalBottomBarSpace.current)) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = LocalBottomBarSpace.current),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(key = "header") { HomeHeader(onOpenSettings) }
+            if (!state.loaded) return@LazyColumn
+            val sections = state.sections
+            if (HomeSection.TOGETHER in sections) {
+                item(key = "together") { TogetherCard(state.together, onOpenSettings) }
+            }
+            if (HomeSection.CYCLE in sections) {
+                if (!state.wennLinked) {
+                    item(key = "wenn") { LinkWennCard(onOpenSettings) }
+                } else {
+                    state.cycle?.let { cycle -> item(key = "cycle") { CycleCard(cycle) } }
+                }
+            }
+            if (HomeSection.EVENTS in sections) {
+                item(key = "events") { EventsSection(state.upcoming, onOpenCalendar) }
+            }
+            if (HomeSection.TASKS in sections) {
+                item(key = "tasks") { TasksSection(state.pendingTasks, viewModel::toggleTask, onOpenTasks) }
+            }
+            if (sections.isEmpty()) {
+                item(key = "empty") {
+                    EmptyText("Toutes les sections sont masquées — réactive-les dans Réglages.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(onOpenSettings: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        ShapeBadge(MaterialShapes.Cookie12Sided, MaterialTheme.colorScheme.primaryContainer, size = 48.dp) {
+            Icon(
+                painterResource(R.drawable.ic_launcher_monochrome),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(48.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "Orbit",
+            style = MaterialTheme.typography.displaySmallEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
+        FilledTonalIconButton(shapes = IconButtonDefaults.shapes(), onClick = onOpenSettings) {
+            Icon(Icons.Rounded.Settings, contentDescription = "Réglages")
+        }
+    }
+}
+
+@Composable
+private fun TogetherCard(together: TogetherUi?, onOpenSettings: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ShapeBadge(MaterialShapes.Heart, scheme.primary, size = 56.dp) {
+                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = scheme.onPrimary)
+            }
+            Column(Modifier.weight(1f)) {
+                if (together == null) {
+                    Text("Jours ensemble", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Ajoute votre date de départ dans Réglages pour voir le compteur.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text("Ensemble depuis", style = MaterialTheme.typography.labelLarge)
+                    Text(together.duration, style = MaterialTheme.typography.headlineMediumEmphasized)
+                    Text(
+                        "${together.totalDays} jours au total · depuis le ${together.since}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+    val shape = RoundedCornerShape(32.dp)
+    val colors = CardDefaults.cardColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)
+    if (together == null) {
+        Card(onClick = onOpenSettings, shape = shape, colors = colors, modifier = Modifier.fillMaxWidth()) { content() }
+    } else {
+        Card(shape = shape, colors = colors, modifier = Modifier.fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
+private fun LinkWennCard(onOpenSettings: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        onClick = onOpenSettings,
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ShapeBadge(MaterialShapes.Flower, scheme.tertiaryContainer, size = 48.dp) {
+                Icon(Icons.Rounded.Link, contentDescription = null, tint = scheme.onTertiaryContainer)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Relier à Wenn", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Le résumé du cycle s’affichera ici. Lien à faire dans Réglages.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CycleCard(status: CycleStatus) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ShapeBadge(MaterialShapes.Sunny, scheme.tertiary, size = 52.dp) {
+                Icon(Icons.Rounded.WaterDrop, contentDescription = null, tint = scheme.onTertiary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(cyclePhaseLabel(status.phase), style = MaterialTheme.typography.titleLarge)
+                Text(cycleDetailLabel(status), style = MaterialTheme.typography.bodyMedium)
+                val day = status.currentCycleDay
+                if (day != null && day > 0 && status.phase != CyclePhase.REGLES) {
+                    Text(
+                        "Jour $day du cycle",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .background(scheme.onTertiaryContainer.copy(alpha = 0.1f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventsSection(upcoming: List<UpcomingEventUi>, onOpenCalendar: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Prochains événements")
+        if (upcoming.isEmpty()) {
+            EmptyText("Rien de prévu pour l’instant.")
+        } else {
+            ListCard {
+                upcoming.forEachIndexed { index, event ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    UpcomingRow(event)
+                }
+            }
+        }
+        LinkButton("Voir le calendrier", onOpenCalendar)
+    }
+}
+
+@Composable
+private fun UpcomingRow(event: UpcomingEventUi) {
+    val colors = rememberPersonColors(event.colorHex)
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Dot(colors.accent, size = 12.dp)
+        Text(
+            event.title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            event.countdown,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onContainer,
+            modifier = Modifier
+                .background(colors.container, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun TasksSection(tasks: List<OrbitTask>, onToggle: (String) -> Unit, onOpenTasks: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Tâches en cours")
+        if (tasks.isEmpty()) {
+            EmptyText("Tout est fait ✨")
+        } else {
+            ListCard {
+                tasks.forEachIndexed { index, task ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle(task.id) })
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = task.done, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                        Text(task.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        LinkButton("Voir toutes les tâches", onOpenTasks)
+    }
+}
+
+@Composable
+private fun ListCard(content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth()
+    ) { content() }
+}
+
+@Composable
+private fun LinkButton(label: String, onClick: () -> Unit) {
+    TextButton(shapes = ButtonDefaults.shapes(), onClick = onClick) {
+        Text(label)
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun EmptyText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 4.dp)
+    )
+}

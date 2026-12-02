@@ -8,8 +8,10 @@ import io.karelisio.orbit.data.api.SpaceInfo
 import io.karelisio.orbit.data.db.OrbitDatabase
 import io.karelisio.orbit.data.legacy.CapacitorMigration
 import io.karelisio.orbit.data.model.Role
+import io.karelisio.orbit.data.prefs.PrefsStore
 import io.karelisio.orbit.data.prefs.SessionStore
 import io.karelisio.orbit.data.prefs.SpaceStore
+import io.karelisio.orbit.data.prefs.ThemeImageStore
 import io.karelisio.orbit.data.prefs.WennTokenStore
 import io.karelisio.orbit.data.repo.OrbitRepository
 import io.karelisio.orbit.data.sync.NetworkMonitor
@@ -20,6 +22,7 @@ import io.karelisio.orbit.data.sync.SyncTriggers
 import io.karelisio.orbit.push.PushTokenManager
 import io.karelisio.orbit.push.fetchFcmToken
 import io.karelisio.orbit.push.isFirebaseReady
+import io.karelisio.orbit.wenn.WennRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +72,23 @@ class AppContainer(context: Context) {
     val wennTokenStore: WennTokenStore by lazy {
         WennTokenStore(appContext.getSharedPreferences(WennTokenStore.PREFS_NAME, Context.MODE_PRIVATE))
     }
+
+    /** Résumé du cycle (cache du dernier résumé de Wenn ; réseau au jalon 5). */
+    val wennRepository: WennRepository by lazy {
+        WennRepository(
+            prefs = appContext.getSharedPreferences(WennTokenStore.PREFS_NAME, Context.MODE_PRIVATE),
+            tokenStore = wennTokenStore,
+            scope = appScope
+        )
+    }
+
+    /** Réglages de l'appareil (thème, sections, onglets...) : gardés quand l'espace est quitté. */
+    val prefsStore: PrefsStore by lazy {
+        PrefsStore(appContext.getSharedPreferences(PrefsStore.PREFS_NAME, Context.MODE_PRIVATE))
+    }
+
+    /** Image de thème choisie sur ce téléphone (fichier privé + couleur source). */
+    val themeImageStore: ThemeImageStore by lazy { ThemeImageStore(appContext, prefsStore) }
 
     val apiClient: ApiClient by lazy {
         ApiClient(
