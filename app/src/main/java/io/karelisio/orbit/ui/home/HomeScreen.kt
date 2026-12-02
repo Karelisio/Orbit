@@ -59,15 +59,23 @@ import io.karelisio.orbit.logic.cycleDetailLabel
 import io.karelisio.orbit.logic.cyclePhaseLabel
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.Dot
+import io.karelisio.orbit.ui.components.EmptyText
+import io.karelisio.orbit.ui.components.ListCard
 import io.karelisio.orbit.ui.components.SectionTitle
 import io.karelisio.orbit.ui.components.ShapeBadge
 import io.karelisio.orbit.ui.components.screenInsets
+import io.karelisio.orbit.ui.journal.JournalNoteUi
 import io.karelisio.orbit.ui.navigation.LocalBottomBarSpace
 import io.karelisio.orbit.ui.orbitViewModel
 import io.karelisio.orbit.ui.theme.rememberPersonColors
 
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onOpenCalendar: () -> Unit, onOpenTasks: () -> Unit) {
+fun HomeScreen(
+    onOpenSettings: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenTasks: () -> Unit,
+    onOpenJournal: () -> Unit
+) {
     val viewModel = orbitViewModel { HomeViewModel(it) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -100,6 +108,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenCalendar: () -> Unit, onOpenTas
             }
             if (HomeSection.TASKS in sections) {
                 item(key = "tasks") { TasksSection(state.pendingTasks, viewModel::toggleTask, onOpenTasks) }
+            }
+            if (HomeSection.JOURNAL in sections) {
+                item(key = "journal") { LastNoteSection(state.lastNote, onOpenJournal) }
             }
             if (sections.isEmpty()) {
                 item(key = "empty") {
@@ -311,12 +322,37 @@ private fun TasksSection(tasks: List<OrbitTask>, onToggle: (String) -> Unit, onO
 }
 
 @Composable
-private fun ListCard(content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth()
-    ) { content() }
+private fun LastNoteSection(note: JournalNoteUi?, onOpenJournal: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Dernière note")
+        if (note == null) {
+            EmptyText("Aucune note pour l’instant.")
+        } else {
+            val author = rememberPersonColors(note.authorColorHex)
+            ListCard {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        note.entry.content,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            note.author,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = author.onContainer,
+                            modifier = Modifier
+                                .background(author.container, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                        Text(note.date, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        LinkButton("Ouvrir le journal", onOpenJournal)
+    }
 }
 
 @Composable
@@ -326,14 +362,4 @@ private fun LinkButton(label: String, onClick: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
     }
-}
-
-@Composable
-private fun EmptyText(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 4.dp)
-    )
 }

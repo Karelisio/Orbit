@@ -33,9 +33,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.karelisio.orbit.ui.LocalAppContainer
+import io.karelisio.orbit.ui.budget.BudgetScreen
 import io.karelisio.orbit.ui.calendar.CalendarScreen
 import io.karelisio.orbit.ui.home.HomeScreen
-import io.karelisio.orbit.ui.placeholder.PlaceholderScreen
+import io.karelisio.orbit.ui.journal.JournalScreen
+import io.karelisio.orbit.ui.settings.SettingsScreen
+import io.karelisio.orbit.ui.tasks.TasksScreen
 
 /**
  * Navigation de l'appli appairée : onglets (Accueil, Calendrier, Tâches,
@@ -74,20 +77,21 @@ fun OrbitNavHost() {
                     HomeScreen(
                         onOpenSettings = { if (entry.isResumed()) navController.navigate(SettingsRoute) },
                         onOpenCalendar = { if (entry.isResumed()) navController.navigateTopLevel(TopLevelDestination.CALENDAR) },
-                        onOpenTasks = { if (entry.isResumed()) navController.navigateTopLevel(TopLevelDestination.TASKS) }
+                        onOpenTasks = { if (entry.isResumed()) navController.navigateTopLevel(TopLevelDestination.TASKS) },
+                        onOpenJournal = { if (entry.isResumed()) navController.navigateTopLevel(TopLevelDestination.JOURNAL) }
                     )
                 }
                 composable<CalendarRoute> { entry ->
                     CalendarScreen(initialDate = entry.toRoute<CalendarRoute>().date)
                 }
-                composable<TasksRoute> { PlaceholderScreen("Tâches") }
-                composable<BudgetRoute> { PlaceholderScreen("Budget") }
-                composable<JournalRoute> { PlaceholderScreen("Journal") }
+                composable<TasksRoute> { TasksScreen() }
+                composable<BudgetRoute> { BudgetScreen() }
+                composable<JournalRoute> { JournalScreen() }
                 composable<SettingsRoute>(
                     enterTransition = { sharedAxisXIn(forward = true) },
                     popExitTransition = { sharedAxisXOut(forward = false) }
                 ) {
-                    PlaceholderScreen("Réglages", onBack = dropUnlessResumed { navController.popBackStack() })
+                    SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
                 }
             }
         }

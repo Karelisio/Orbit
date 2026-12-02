@@ -2,7 +2,9 @@ package io.karelisio.orbit.ui.home
 
 import androidx.lifecycle.viewModelScope
 import io.karelisio.orbit.data.AppContainer
+import io.karelisio.orbit.data.api.SpaceInfo
 import io.karelisio.orbit.data.model.OrbitEvent
+import io.karelisio.orbit.data.model.OrbitJournalEntry
 import io.karelisio.orbit.data.model.OrbitTask
 import io.karelisio.orbit.data.model.timing
 import io.karelisio.orbit.data.prefs.HomeSection
@@ -15,6 +17,9 @@ import io.karelisio.orbit.logic.statusFromSummary
 import io.karelisio.orbit.logic.togetherDuration
 import io.karelisio.orbit.logic.upcomingOccurrences
 import io.karelisio.orbit.ui.OrbitScreenViewModel
+import io.karelisio.orbit.ui.journal.JournalNoteUi
+import io.karelisio.orbit.ui.journal.journalNoteUi
+import io.karelisio.orbit.ui.journal.sortJournal
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -42,6 +47,8 @@ data class HomeUiState(
     val wennLinked: Boolean = false,
     /** Résumé du cycle disponible (null : rien à afficher, carte masquée comme sur le web). */
     val cycle: CycleStatus? = null,
+    /** Dernière note du journal (null : journal vide). */
+    val lastNote: JournalNoteUi? = null,
 )
 
 /** Accueil : tout est lu dans Room et les stores locaux (hors ligne compris). */
@@ -56,17 +63,23 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
         }
     }
 
-    private val data = combine(repository.events, repository.tasks, container.spaceStore.space, clock) { events, tasks, space, now ->
-        Triple(events, tasks, space) to now
+    private val data = combine(
+        repository.events,
+        repository.tasks,
+        repository.journal,
+        container.spaceStore.space,
+        clock
+    ) { events, tasks, journal, space, now ->
+        HomeData(events, tasks, journal, space, now)
     }
 
     val state: StateFlow<HomeUiState> = combine(
         data,
         container.prefsStore.homeSections,
         container.wennRepository.linked,
-        container.wennRepository.summary
-    ) { (rows, now), sections, linked, summary ->
-        val (events, tasks, space) = rows
+        container.wennRepository.summary,
+        container.sessionStore.session
+    ) { (events, tasks, journal, space, now), sections, linked, summary, session ->
         val ownerId = space?.couple?.ownerId
         val partnerId = space?.couple?.partnerId
         HomeUiState(
@@ -83,11 +96,20 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
             },
             pendingTasks = tasks.filter { !it.done }.take(HOME_TASK_COUNT),
             wennLinked = linked,
-            cycle = statusFromSummary(summary, now.toLocalDate()).takeIf { it.available }
+            cycle = statusFromSummary(summary, now.toLocalDate()).takeIf { it.available },
+            lastNote = sortJournal(journal).firstOrNull()?.let { journalNoteUi(it, session?.memberId, ownerId, partnerId) }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun toggleTask(id: String) = launchAction { repository.toggleTask(id) }
+
+    private data class HomeData(
+        val events: List<OrbitEvent>,
+        val tasks: List<OrbitTask>,
+        val journal: List<OrbitJournalEntry>,
+        val space: SpaceInfo?,
+        val now: ZonedDateTime,
+    )
 
     private companion object {
         const val MINUTE_MS = 60_000L

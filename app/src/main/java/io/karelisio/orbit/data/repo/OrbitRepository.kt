@@ -146,7 +146,7 @@ class OrbitRepository(
             id = newId(),
             coupleId = me.householdId,
             title = requireText(draft.title, EMPTY_TITLE),
-            notes = null,
+            notes = draft.notes.blankToNull(),
             assignedTo = draft.assignedTo,
             dueDate = draft.dueDate,
             recurrence = draft.recurrence.wire,

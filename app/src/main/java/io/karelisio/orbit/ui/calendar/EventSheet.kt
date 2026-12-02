@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,15 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -44,14 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberTimePickerState
@@ -74,14 +66,15 @@ import io.karelisio.orbit.logic.EVENT_CATEGORY_COLOR_PALETTE
 import io.karelisio.orbit.logic.REMINDER_OPTIONS
 import io.karelisio.orbit.logic.ReminderUnit
 import io.karelisio.orbit.logic.reminderLabel
+import io.karelisio.orbit.ui.components.AssigneeGroup
 import io.karelisio.orbit.ui.components.ConfirmDialog
+import io.karelisio.orbit.ui.components.LocalDatePickerDialog
 import io.karelisio.orbit.ui.components.Dot
 import io.karelisio.orbit.ui.components.SectionTitle
+import io.karelisio.orbit.ui.components.SwitchRow
 import io.karelisio.orbit.ui.theme.rememberPersonColors
-import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -224,20 +217,6 @@ fun EventSheet(
     }
 }
 
-@Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
 /** Date (et heure) choisies avec les sélecteurs Material. */
 @Composable
 private fun DateTimeRow(label: String, value: LocalDateTime, showTime: Boolean, onChange: (LocalDateTime) -> Unit) {
@@ -266,23 +245,11 @@ private fun DateTimeRow(label: String, value: LocalDateTime, showTime: Boolean, 
     }
 
     if (pickDate) {
-        // Le DatePicker travaille en millisecondes UTC à minuit.
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = value.toLocalDate().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        LocalDatePickerDialog(
+            initial = value.toLocalDate(),
+            onPick = { date -> onChange(LocalDateTime.of(date, value.toLocalTime())) },
+            onDismiss = { pickDate = false }
         )
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { millis ->
-                        val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        onChange(LocalDateTime.of(date, value.toLocalTime()))
-                    }
-                    pickDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Annuler") } }
-        ) { DatePicker(state = pickerState) }
     }
     if (pickTime) {
         val timeState = rememberTimePickerState(initialHour = value.hour, initialMinute = value.minute, is24Hour = true)
@@ -297,34 +264,6 @@ private fun DateTimeRow(label: String, value: LocalDateTime, showTime: Boolean, 
             },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Annuler") } }
         ) { TimePicker(state = timeState) }
-    }
-}
-
-/** Ensemble / Moi / Mon/ma partenaire, en groupe de boutons reliés. */
-@Composable
-private fun AssigneeGroup(assignedTo: String?, memberId: String?, partnerId: String?, onSelect: (String?) -> Unit) {
-    val options = buildList {
-        add("Ensemble" to null)
-        if (memberId != null) add("Moi" to memberId)
-        if (partnerId != null) add("Mon/ma partenaire" to partnerId)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, (label, id) ->
-            val checked = assignedTo == id
-            ToggleButton(
-                checked = checked,
-                onCheckedChange = { onSelect(id) },
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                if (checked) Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(label, maxLines = 1, modifier = Modifier.padding(start = if (checked) 4.dp else 0.dp))
-            }
-        }
     }
 }
 

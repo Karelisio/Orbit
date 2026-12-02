@@ -13,6 +13,7 @@ enum class HomeSection(val key: String, val label: String) {
     CYCLE("cycle", "Widget cycle"),
     EVENTS("events", "Prochains événements"),
     TASKS("tasks", "Tâches en cours"),
+    JOURNAL("journal", "Dernière note du journal"),
 }
 
 /** Onglets masquables de la barre de navigation (l'Accueil est toujours là). */

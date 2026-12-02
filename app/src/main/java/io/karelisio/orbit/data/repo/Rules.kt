@@ -19,7 +19,9 @@ data class TaskDraft(
     /** « aaaa-mm-jj » ou null. */
     val dueDate: String?,
     val recurrence: TaskRecurrence,
-    val recurrenceInterval: Int
+    val recurrenceInterval: Int,
+    /** Notes libres (null ou vide = aucune). */
+    val notes: String? = null
 )
 
 /**
@@ -52,6 +54,7 @@ fun editedTask(task: OrbitTask, draft: TaskDraft, nowIso: String): OrbitTask {
     val resetAnchor = draft.dueDate != task.dueDate || draft.recurrence.wire != task.recurrence
     return task.copy(
         title = draft.title,
+        notes = draft.notes?.trim()?.takeIf { it.isNotEmpty() },
         assignedTo = draft.assignedTo,
         dueDate = draft.dueDate,
         recurrence = draft.recurrence.wire,
