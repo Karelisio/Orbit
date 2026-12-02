@@ -3,6 +3,7 @@ package io.karelisio.orbit.data
 import android.content.Context
 import android.util.Log
 import io.karelisio.orbit.BuildConfig
+import io.karelisio.orbit.crash.CrashLog
 import io.karelisio.orbit.data.api.ApiClient
 import io.karelisio.orbit.data.api.SpaceInfo
 import io.karelisio.orbit.data.db.OrbitDatabase
@@ -19,9 +20,12 @@ import io.karelisio.orbit.data.sync.SyncManager
 import io.karelisio.orbit.data.sync.SyncQueue
 import io.karelisio.orbit.data.sync.SyncScheduler
 import io.karelisio.orbit.data.sync.SyncTriggers
+import io.karelisio.orbit.deeplink.CalendarOpenRequests
 import io.karelisio.orbit.push.PushTokenManager
 import io.karelisio.orbit.push.fetchFcmToken
 import io.karelisio.orbit.push.isFirebaseReady
+import io.karelisio.orbit.reminders.ReminderScheduler
+import io.karelisio.orbit.wenn.WennApi
 import io.karelisio.orbit.wenn.WennRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,12 +58,15 @@ class AppContainer(context: Context) {
             store.addWipeListener { spaceStore.clear() }
             store.addWipeListener { syncScheduler.cancelAll() }
             store.addWipeListener { pushTokens.clearSent() }
+            // Rappels de cet espace annulés, lien profond en attente oublié.
+            store.addWipeListener { reminderScheduler.cancelAll() }
+            store.addWipeListener { calendarRequests.clear() }
         }
     }
 
     /**
      * Enregistre un nettoyeur appelé après chaque effacement local de l'espace
-     * (`SessionStore.wipeLocal`) : widgets et rappels s'y brancheront.
+     * (`SessionStore.wipeLocal`) : widgets (jalon suivant), rappels.
      */
     fun addLocalDataCleaner(cleaner: suspend () -> Unit) = sessionStore.addWipeListener(cleaner)
 
@@ -68,17 +75,40 @@ class AppContainer(context: Context) {
         SpaceStore(appContext.getSharedPreferences(SpaceStore.PREFS_NAME, Context.MODE_PRIVATE))
     }
 
-    /** Jeton `orb_…` de liaison avec Wenn (lecture du cycle au jalon 5). */
+    /** Jeton `orb_…` de liaison avec Wenn. */
     val wennTokenStore: WennTokenStore by lazy {
         WennTokenStore(appContext.getSharedPreferences(WennTokenStore.PREFS_NAME, Context.MODE_PRIVATE))
     }
 
-    /** Résumé du cycle (cache du dernier résumé de Wenn ; réseau au jalon 5). */
+    /** Résumé du cycle lu depuis l'API de Wenn (dernier résumé en cache pour le hors ligne). */
     val wennRepository: WennRepository by lazy {
         WennRepository(
             prefs = appContext.getSharedPreferences(WennTokenStore.PREFS_NAME, Context.MODE_PRIVATE),
             tokenStore = wennTokenStore,
+            client = WennApi(BuildConfig.WENN_API_URL),
+            fcmToken = { pushTokens.currentToken() },
             scope = appScope
+        )
+    }
+
+    /** Rappels d'événements (AlarmManager), alignés sur les événements de Room. */
+    val reminderScheduler: ReminderScheduler by lazy {
+        ReminderScheduler(
+            context = appContext,
+            prefs = appContext.getSharedPreferences(ReminderScheduler.PREFS_NAME, Context.MODE_PRIVATE),
+            events = repository.events,
+            scope = appScope
+        )
+    }
+
+    /** Lien profond io.karelisio.orbit://calendar?date=… en attente (widget, rappel). */
+    val calendarRequests: CalendarOpenRequests by lazy { CalendarOpenRequests() }
+
+    /** Dernière fermeture brutale (écrite par [CrashLog.install]). */
+    val crashLog: CrashLog by lazy {
+        CrashLog(
+            file = CrashLog.file(appContext),
+            prefs = appContext.getSharedPreferences(CrashLog.PREFS_NAME, Context.MODE_PRIVATE)
         )
     }
 
@@ -141,7 +171,7 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** Jeton FCM → Worker (push "sync") et, plus tard, Wenn (push "cycle"). */
+    /** Jeton FCM → Worker (push "sync") et Wenn (push "cycle"). */
     val pushTokens: PushTokenManager by lazy {
         PushTokenManager(
             prefs = appContext.getSharedPreferences(PushTokenManager.PREFS_NAME, Context.MODE_PRIVATE),
@@ -150,7 +180,10 @@ class AppContainer(context: Context) {
             firebaseReady = { isFirebaseReady(appContext) },
             fetchToken = { fetchFcmToken() },
             sendToken = { apiClient.putFcmToken(it) }
-        )
+        ).also { manager ->
+            // Chaque jeton connu (lancement appairé, nouveau jeton) part aussi chez Wenn si relié.
+            manager.addTokenListener { wennRepository.registerFcm(it) }
+        }
     }
 
     val capacitorMigration: CapacitorMigration by lazy {
@@ -161,9 +194,9 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** Réaction au push `{type:"cycle"}` de Wenn (relecture du résumé : jalon 5). */
+    /** Réaction au push `{type:"cycle"}` de Wenn : relecture du résumé. */
     @Volatile
-    var cycleChangedHandler: () -> Unit = {}
+    var cycleChangedHandler: () -> Unit = { wennRepository.refreshAsync() }
 
     fun onCycleChanged() {
         try {

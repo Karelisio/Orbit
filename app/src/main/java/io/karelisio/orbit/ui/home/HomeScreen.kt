@@ -97,10 +97,14 @@ fun HomeScreen(
                 item(key = "together") { TogetherCard(state.together, onOpenSettings) }
             }
             if (HomeSection.CYCLE in sections) {
-                if (!state.wennLinked) {
-                    item(key = "wenn") { LinkWennCard(onOpenSettings) }
-                } else {
-                    state.cycle?.let { cycle -> item(key = "cycle") { CycleCard(cycle) } }
+                val cycle = state.cycle
+                val problem = state.wennProblem
+                when {
+                    !state.wennLinked -> item(key = "wenn") {
+                        LinkWennCard("Relier à Wenn", problem ?: "Le résumé du cycle s’affichera ici. Lien à faire dans Réglages.", onOpenSettings)
+                    }
+                    cycle != null -> item(key = "cycle") { CycleCard(cycle, problem) }
+                    problem != null -> item(key = "wenn") { LinkWennCard("Lien avec Wenn", problem, onOpenSettings) }
                 }
             }
             if (HomeSection.EVENTS in sections) {
@@ -185,7 +189,7 @@ private fun TogetherCard(together: TogetherUi?, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun LinkWennCard(onOpenSettings: () -> Unit) {
+private fun LinkWennCard(title: String, text: String, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Card(
         onClick = onOpenSettings,
@@ -202,9 +206,9 @@ private fun LinkWennCard(onOpenSettings: () -> Unit) {
                 Icon(Icons.Rounded.Link, contentDescription = null, tint = scheme.onTertiaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text("Relier à Wenn", style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Le résumé du cycle s’affichera ici. Lien à faire dans Réglages.",
+                    text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant
                 )
@@ -214,7 +218,7 @@ private fun LinkWennCard(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun CycleCard(status: CycleStatus) {
+private fun CycleCard(status: CycleStatus, problem: String?) {
     val scheme = MaterialTheme.colorScheme
     Card(
         shape = RoundedCornerShape(28.dp),
@@ -242,6 +246,9 @@ private fun CycleCard(status: CycleStatus) {
                             .background(scheme.onTertiaryContainer.copy(alpha = 0.1f), CircleShape)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
+                }
+                if (problem != null) {
+                    Text(problem, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }

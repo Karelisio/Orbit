@@ -10,6 +10,7 @@ import io.karelisio.orbit.data.model.timing
 import io.karelisio.orbit.data.prefs.HomeSection
 import io.karelisio.orbit.logic.CycleStatus
 import io.karelisio.orbit.logic.HOME_TASK_COUNT
+import io.karelisio.orbit.logic.WennSummary
 import io.karelisio.orbit.logic.countdownLabel
 import io.karelisio.orbit.logic.eventDisplayColor
 import io.karelisio.orbit.logic.formatTogetherDuration
@@ -45,6 +46,8 @@ data class HomeUiState(
     val upcoming: List<UpcomingEventUi> = emptyList(),
     val pendingTasks: List<OrbitTask> = emptyList(),
     val wennLinked: Boolean = false,
+    /** Problème du lien Wenn (révoqué, mauvais jeton) à afficher sur la carte cycle. */
+    val wennProblem: String? = null,
     /** Résumé du cycle disponible (null : rien à afficher, carte masquée comme sur le web). */
     val cycle: CycleStatus? = null,
     /** Dernière note du journal (null : journal vide). */
@@ -73,13 +76,19 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
         HomeData(events, tasks, journal, space, now)
     }
 
+    private val wenn = combine(
+        container.wennRepository.linked,
+        container.wennRepository.summary,
+        container.wennRepository.problem,
+        ::WennData
+    )
+
     val state: StateFlow<HomeUiState> = combine(
         data,
         container.prefsStore.homeSections,
-        container.wennRepository.linked,
-        container.wennRepository.summary,
+        wenn,
         container.sessionStore.session
-    ) { (events, tasks, journal, space, now), sections, linked, summary, session ->
+    ) { (events, tasks, journal, space, now), sections, (linked, summary, problem), session ->
         val ownerId = space?.couple?.ownerId
         val partnerId = space?.couple?.partnerId
         HomeUiState(
@@ -96,6 +105,7 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
             },
             pendingTasks = tasks.filter { !it.done }.take(HOME_TASK_COUNT),
             wennLinked = linked,
+            wennProblem = problem,
             cycle = statusFromSummary(summary, now.toLocalDate()).takeIf { it.available },
             lastNote = sortJournal(journal).firstOrNull()?.let { journalNoteUi(it, session?.memberId, ownerId, partnerId) }
         )
@@ -110,6 +120,8 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
         val space: SpaceInfo?,
         val now: ZonedDateTime,
     )
+
+    private data class WennData(val linked: Boolean, val summary: WennSummary?, val problem: String?)
 
     private companion object {
         const val MINUTE_MS = 60_000L

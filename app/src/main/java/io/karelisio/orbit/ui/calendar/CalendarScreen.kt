@@ -137,6 +137,9 @@ fun CalendarScreen(initialDate: String?) {
             pagerState.scrollToPage(pageForMonth(YearMonth.from(initial), origin))
         }
     }
+    LaunchedEffect(viewModel) {
+        viewModel.jumps.collect { date -> pagerState.scrollToPage(pageForMonth(YearMonth.from(date), origin)) }
+    }
 
     val bottomSpace = LocalBottomBarSpace.current
     var quickJump by remember { mutableStateOf(false) }

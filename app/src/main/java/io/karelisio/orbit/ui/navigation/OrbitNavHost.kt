@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import io.karelisio.orbit.ui.home.HomeScreen
 import io.karelisio.orbit.ui.journal.JournalScreen
 import io.karelisio.orbit.ui.settings.SettingsScreen
 import io.karelisio.orbit.ui.tasks.TasksScreen
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * Navigation de l'appli appairée : onglets (Accueil, Calendrier, Tâches,
@@ -49,7 +51,8 @@ import io.karelisio.orbit.ui.tasks.TasksScreen
 @Composable
 fun OrbitNavHost() {
     val navController = rememberNavController()
-    val tabs by LocalAppContainer.current.prefsStore.navTabs.collectAsStateWithLifecycle()
+    val container = LocalAppContainer.current
+    val tabs by container.prefsStore.navTabs.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     val barVisible = destination != null && !destination.hasRoute<SettingsRoute>()
@@ -110,6 +113,16 @@ fun OrbitNavHost() {
                 selected = destination?.topLevel(),
                 onSelect = { navController.navigateTopLevel(it) }
             )
+        }
+    }
+
+    // Lien profond io.karelisio.orbit://calendar?date=… (gardé jusqu'ici au
+    // démarrage à froid) : onglet Calendrier ; le jour est sélectionné par le
+    // CalendarViewModel, même si le calendrier est déjà affiché.
+    val calendarRequests = container.calendarRequests
+    LaunchedEffect(calendarRequests, navController) {
+        calendarRequests.latest.filterNotNull().collect { request ->
+            if (calendarRequests.claimNavigation(request)) navController.navigateTopLevel(TopLevelDestination.CALENDAR)
         }
     }
 }

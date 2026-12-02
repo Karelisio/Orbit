@@ -16,13 +16,18 @@ import io.karelisio.orbit.logic.parseTimestamp
 import io.karelisio.orbit.ui.OrbitScreenViewModel
 import io.karelisio.orbit.ui.userMessage
 import java.time.LocalDate
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** Événement prêt à afficher (dates lues une fois, couleur résolue). */
 data class CalendarEventUi(
@@ -62,6 +67,24 @@ class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewMo
 
     private val _sheet = MutableStateFlow<EventSheetState?>(null)
     val sheet: StateFlow<EventSheetState?> = _sheet.asStateFlow()
+
+    private val _jumps = Channel<LocalDate>(Channel.CONFLATED)
+    /** Jour demandé par un lien profond, vers lequel faire défiler la grille. */
+    val jumps: Flow<LocalDate> = _jumps.receiveAsFlow()
+
+    init {
+        // Lien profond (widget, rappel) : jour sélectionné, une seule fois par
+        // demande, y compris quand le calendrier est déjà affiché.
+        val requests = container.calendarRequests
+        viewModelScope.launch {
+            requests.latest.filterNotNull().collect { request ->
+                if (requests.claimSelection(request)) {
+                    _selected.value = request.date
+                    _jumps.trySend(request.date)
+                }
+            }
+        }
+    }
 
     private val rows = combine(repository.events, repository.tasks, repository.eventCategories, ::Triple)
     private val context = combine(

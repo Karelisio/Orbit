@@ -116,7 +116,7 @@ class ApiClient(
         if (token != null) builder.header("Authorization", "Bearer $token")
 
         val (status, text) = try {
-            http.newCall(builder.build()).await()
+            http.newCall(builder.build()).awaitText()
         } catch (e: IOException) {
             throw ApiException(0, e.message ?: "Serveur injoignable", e)
         }
@@ -136,29 +136,29 @@ class ApiClient(
         }
     }
 
-    /** Exécute l'appel (corps lu sur le thread d'OkHttp) : code HTTP + corps texte. */
-    private suspend fun Call.await(): Pair<Int, String> = suspendCancellableCoroutine { cont ->
-        cont.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                cont.resumeWithException(e)
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                val result = try {
-                    response.use { it.code to it.body.string() }
-                } catch (e: IOException) {
-                    cont.resumeWithException(e)
-                    return
-                }
-                cont.resume(result)
-            }
-        })
-    }
-
     private companion object {
         const val TIMEOUT_SECONDS = 20L
         const val EMPTY_BODY = "{}"
         val JSON = "application/json; charset=utf-8".toMediaType()
     }
+}
+
+/** Exécute l'appel (corps lu sur le thread d'OkHttp) : code HTTP + corps texte. */
+internal suspend fun Call.awaitText(): Pair<Int, String> = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            val result = try {
+                response.use { it.code to it.body.string() }
+            } catch (e: IOException) {
+                cont.resumeWithException(e)
+                return
+            }
+            cont.resume(result)
+        }
+    })
 }

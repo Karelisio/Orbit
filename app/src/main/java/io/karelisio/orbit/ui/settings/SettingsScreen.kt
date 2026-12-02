@@ -2,6 +2,7 @@
 
 package io.karelisio.orbit.ui.settings
 
+import android.content.ClipData
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Image
@@ -65,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,8 +79,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -99,8 +107,9 @@ import io.karelisio.orbit.ui.orbitViewModel
 import io.karelisio.orbit.ui.theme.ThemeMode
 import io.karelisio.orbit.ui.unlinkMessage
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
-/** Réglages : espace, Wenn, apparence, calendrier et widgets, puis ce qui arrive au jalon 5. */
+/** Réglages : espace, Wenn, apparence, calendrier et widgets, fermeture brutale (autorisations et mises à jour : jalon 5b). */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val viewModel = orbitViewModel { SettingsViewModel(it) }
@@ -113,6 +122,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     val leaving by viewModel.leaving.collectAsStateWithLifecycle()
     val wennLinked by viewModel.wennLinked.collectAsStateWithLifecycle()
     val wennError by viewModel.wennError.collectAsStateWithLifecycle()
+    val wennProblem by viewModel.wennProblem.collectAsStateWithLifecycle()
+    val wennBusy by viewModel.wennBusy.collectAsStateWithLifecycle()
+    val crash by viewModel.crash.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val preferThemeImage by viewModel.preferThemeImage.collectAsStateWithLifecycle()
     val themeImage by viewModel.themeImage.collectAsStateWithLifecycle()
@@ -160,6 +172,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(bottom = LocalBottomBarSpace.current),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            crash?.takeIf { it.unseen }?.let { current ->
+                CrashAlertCard(current, onSeen = viewModel::markCrashSeen)
+            }
+
             SettingsSection("Espace") {
                 SpaceSettings(
                     space = space,
@@ -178,7 +194,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             SettingsSection("Cycle (Wenn)") {
                 WennSettings(
                     linked = wennLinked,
+                    problem = wennProblem,
                     error = wennError,
+                    busy = wennBusy,
                     onLink = viewModel::linkWenn,
                     onInput = viewModel::clearWennError,
                     onUnlink = { confirmWennUnlink = true }
@@ -220,10 +238,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 FontScalePicker(widgetFontScale, viewModel::setWidgetFontScale)
             }
 
-            // Jalon 5 : notifications + « Alarmes et rappels », mise à jour in-app, rapport de fermeture brutale.
+            // Jalon 5b : notifications + « Alarmes et rappels », mise à jour in-app.
             SettingsSection("Autorisations") { ComingSoon() }
             SettingsSection("Mises à jour") { ComingSoon() }
-            SettingsSection("Dernière fermeture brutale") { ComingSoon() }
+            SettingsSection("Dernière fermeture brutale") {
+                CrashSettings(crash, onCopied = viewModel::markCrashSeen, onClear = viewModel::clearCrash)
+            }
 
             Text(
                 "Orbit ${BuildConfig.VERSION_NAME}",
@@ -470,22 +490,28 @@ private fun LeaveDialog(owner: Boolean, onConfirm: () -> Unit, onDismiss: () -> 
 @Composable
 private fun WennSettings(
     linked: Boolean,
+    problem: String?,
     error: String?,
+    busy: Boolean,
     onLink: (String, () -> Unit) -> Unit,
     onInput: () -> Unit,
     onUnlink: () -> Unit
 ) {
+    if (problem != null) {
+        Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    }
     if (linked) {
         HintText("Relié à Wenn : le résumé du cycle (lecture seule) s’affiche sur l’accueil, le calendrier et le widget.")
         OutlinedButton(
             shapes = ButtonDefaults.shapes(),
             onClick = onUnlink,
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        ) { Text("Délier Wenn") }
+        ) { Text(if (busy) "Un instant…" else "Délier Wenn") }
     } else {
         HintText("Dans Wenn (téléphone de la titulaire) : Réglages → « Lier à Orbit », puis colle ici le jeton affiché (il commence par « orb_ »).")
         var token by rememberSaveable { mutableStateOf("") }
-        val submit = { if (token.isNotBlank()) onLink(token) { token = "" } }
+        val submit = { if (token.isNotBlank() && !busy) onLink(token) { token = "" } }
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = token,
@@ -509,10 +535,100 @@ private fun WennSettings(
             FilledTonalButton(
                 shapes = ButtonDefaults.shapes(),
                 onClick = submit,
-                enabled = token.isNotBlank(),
+                enabled = token.isNotBlank() && !busy,
                 modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)
-            ) { Text("Lier") }
+            ) {
+                if (busy) LoadingIndicator(Modifier.size(24.dp)) else Text("Lier")
+            }
         }
+    }
+}
+
+/** Fermeture brutale pas encore vue : mise en avant en haut des Réglages. */
+@Composable
+private fun CrashAlertCard(crash: CrashUi, onSeen: () -> Unit) {
+    val copy = rememberCopyText()
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.BugReport, contentDescription = null)
+                Text("Orbit s’est fermé brutalement", style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                "Le ${crash.date}. Le détail est en bas de cette page (« Dernière fermeture brutale ») : copie-le pour le transmettre.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = onSeen) {
+                    Text("OK", color = scheme.onErrorContainer)
+                }
+                FilledTonalButton(
+                    shapes = ButtonDefaults.shapes(),
+                    onClick = {
+                        copy(crash.shareText)
+                        onSeen()
+                    }
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Copier")
+                }
+            }
+        }
+    }
+}
+
+/** Détail de la dernière fermeture brutale : date, trace sélectionnable, Copier / Effacer. */
+@Composable
+private fun CrashSettings(crash: CrashUi?, onCopied: () -> Unit, onClear: () -> Unit) {
+    if (crash == null) {
+        HintText("Aucune fermeture brutale enregistrée.")
+        return
+    }
+    val copy = rememberCopyText()
+    Text("Le ${crash.date}", style = MaterialTheme.typography.titleSmall)
+    HintText("Orbit ${crash.version} · fil « ${crash.thread} »")
+    SelectionContainer {
+        Text(
+            crash.trace,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 280.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp)
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalButton(
+            shapes = ButtonDefaults.shapes(),
+            onClick = {
+                copy(crash.shareText)
+                onCopied()
+            }
+        ) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Copier")
+        }
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = onClear) { Text("Effacer") }
+    }
+}
+
+/** Copie un texte dans le presse-papiers. */
+@Composable
+private fun rememberCopyText(): (String) -> Unit {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    return remember(clipboard, scope) {
+        { text -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit", text))) } }
     }
 }
 

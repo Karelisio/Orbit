@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Jeton `orb_…` de liaison avec Wenn (Wenn → Réglages → « Lier à Orbit »),
  * gardé sur ce téléphone (SharedPreferences "orbit_wenn"). Réglage de
- * l'appareil : il survit à l'espace quitté, comme dans l'appli web. La
- * lecture du cycle arrive au jalon 5.
+ * l'appareil : il survit à l'espace quitté, comme dans l'appli web. Lecture
+ * du cycle : [io.karelisio.orbit.wenn.WennRepository].
  */
 class WennTokenStore(private val prefs: SharedPreferences) {
     private val _token = MutableStateFlow(prefs.getString(KEY_TOKEN, null)?.takeIf(::isWennToken))

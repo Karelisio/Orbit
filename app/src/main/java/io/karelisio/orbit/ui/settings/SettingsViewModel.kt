@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
+import io.karelisio.orbit.crash.CrashReport
+import io.karelisio.orbit.crash.CrashReportFormat
 import io.karelisio.orbit.data.AppContainer
 import io.karelisio.orbit.data.api.SpaceInfo
 import io.karelisio.orbit.data.model.Role
@@ -23,18 +25,37 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Code d'appairage affiché en grand ([forMe] = pour un autre de mes téléphones). */
 data class PairingCodeUi(val code: String, val expiresAt: Long, val forMe: Boolean)
 
-/** Réglages : espace, Wenn, apparence, calendrier et widgets (préférences de CET appareil). */
+/** Fermeture brutale affichée dans Réglages ([unseen] : mise en avant en haut). */
+data class CrashUi(
+    val date: String,
+    val version: String,
+    val thread: String,
+    val trace: String,
+    val shareText: String,
+    val unseen: Boolean,
+)
+
+fun crashUi(report: CrashReport, unseen: Boolean): CrashUi = CrashUi(
+    date = CrashReportFormat.dateLabel(report.timeMillis),
+    version = report.version,
+    thread = report.thread,
+    trace = report.trace,
+    shareText = CrashReportFormat.shareText(report),
+    unseen = unseen
+)
+
+/** Réglages : espace, Wenn, apparence, calendrier et widgets (préférences de CET appareil), fermeture brutale. */
 class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewModel() {
     private val repository = container.repository
     private val prefs = container.prefsStore
     private val themeImages = container.themeImageStore
-    private val wennTokens = container.wennTokenStore
 
     // --- Espace -----------------------------------------------------------
 
@@ -71,6 +92,7 @@ class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewMo
             }
         }
         loadThemeImage()
+        loadCrash()
     }
 
     fun rename(name: String) {
@@ -153,35 +175,89 @@ class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewMo
 
     // --- Wenn -------------------------------------------------------------
 
+    private val wenn = container.wennRepository
+
     /** Wenn relié sur ce téléphone (jeton `orb_…` gardé). */
-    val wennLinked: StateFlow<Boolean> = container.wennRepository.linked
+    val wennLinked: StateFlow<Boolean> = wenn.linked
+
+    /** Problème du lien (révoqué, mauvais jeton), aussi affiché sur l'Accueil. */
+    val wennProblem: StateFlow<String?> = wenn.problem
 
     private val _wennError = MutableStateFlow<String?>(null)
+    /** Erreur de la dernière tentative de liaison (sous le champ du jeton). */
     val wennError: StateFlow<String?> = _wennError.asStateFlow()
 
+    private val _wennBusy = MutableStateFlow(false)
+    val wennBusy: StateFlow<Boolean> = _wennBusy.asStateFlow()
+
     /**
-     * Garde le jeton collé. Point d'extension du jalon 5 : vérifier le jeton
-     * auprès de Wenn (`GET /orbit/summary` : 401 = jeton refusé, 403 = mauvaise
-     * route) et y enregistrer le jeton FCM (`POST /orbit/register`) AVANT de le
-     * garder ; pour l'instant, seule la forme du jeton est vérifiée.
+     * Relie Wenn : le jeton n'est gardé qu'une fois vérifié auprès de Wenn
+     * (`GET /orbit/summary`), puis le jeton FCM y est enregistré.
      */
     fun linkWenn(raw: String, onLinked: () -> Unit) {
-        if (!wennTokens.set(raw)) {
-            _wennError.value = "Ce n’est pas un jeton Wenn : il commence par « orb_ » (Wenn → Réglages → « Lier à Orbit »)."
-            return
-        }
+        if (_wennBusy.value) return
+        _wennBusy.value = true
         _wennError.value = null
-        onLinked()
+        launchAction(onError = { _wennError.value = userMessage(it) }) {
+            try {
+                val error = wenn.link(raw)
+                if (error == null) {
+                    onLinked()
+                    showMessage("Wenn relié")
+                } else {
+                    _wennError.value = error
+                }
+            } finally {
+                _wennBusy.value = false
+            }
+        }
     }
 
     fun clearWennError() {
         _wennError.value = null
     }
 
-    /** Délie Wenn sur ce téléphone (jalon 5 : `DELETE /orbit/register` d'abord). */
+    /** Délie Wenn sur ce téléphone (jeton FCM retiré côté Wenn au mieux), sur le scope applicatif. */
     fun unlinkWenn() {
-        wennTokens.clear()
-        container.wennRepository.clearCache()
+        if (_wennBusy.value) return
+        _wennBusy.value = true
+        container.appScope.launch {
+            try {
+                wenn.unlink()
+            } finally {
+                _wennBusy.value = false
+            }
+        }
+    }
+
+    // --- Dernière fermeture brutale ------------------------------------------
+
+    private val crashLog = container.crashLog
+    private var crashReport: CrashReport? = null
+
+    private val _crash = MutableStateFlow<CrashUi?>(null)
+    /** Dernière fermeture brutale enregistrée (null : aucune). */
+    val crash: StateFlow<CrashUi?> = _crash.asStateFlow()
+
+    /** Fermeture mise en avant : plus affichée en haut des Réglages. */
+    fun markCrashSeen() {
+        val report = crashReport ?: return
+        crashLog.markSeen(report)
+        _crash.update { it?.copy(unseen = false) }
+    }
+
+    fun clearCrash() {
+        crashReport = null
+        _crash.value = null
+        viewModelScope.launch(Dispatchers.IO) { crashLog.clear() }
+    }
+
+    private fun loadCrash() {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) { crashLog.read() }
+            crashReport = report
+            _crash.value = report?.let { crashUi(it, unseen = crashLog.isUnseen(it)) }
+        }
     }
 
     // --- Apparence --------------------------------------------------------

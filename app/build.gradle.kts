@@ -100,13 +100,6 @@ android {
         buildConfig = true
     }
 
-    lint {
-        // Faux positif de firebase-messaging (DisplayNotification n'affiche que
-        // les push à clé "notification") : Orbit n'envoie que des push
-        // data-only ; POST_NOTIFICATIONS sera demandée avec les rappels.
-        disable += "NotificationPermission"
-    }
-
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

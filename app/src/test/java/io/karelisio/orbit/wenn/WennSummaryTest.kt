@@ -21,6 +21,18 @@ class WennSummaryTest {
     }
 
     @Test
+    fun decimalAveragesAreRounded() {
+        val summary = parseWennSummary(
+            """{"today":"2026-12-02","average_cycle_length":28.5,"average_period_length":4.49}"""
+        )!!
+        assertEquals(29, summary.averageCycleLength)
+        assertEquals(4, summary.averagePeriodLength)
+        val defaults = parseWennSummary("""{"today":"2026-12-02","average_cycle_length":null}""")!!
+        assertEquals(28, defaults.averageCycleLength)
+        assertEquals(5, defaults.averagePeriodLength)
+    }
+
+    @Test
     fun unreadableCacheIsIgnored() {
         assertNull(parseWennSummary(null))
         assertNull(parseWennSummary("pas du json"))

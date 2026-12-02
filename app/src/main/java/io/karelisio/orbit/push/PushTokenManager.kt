@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
  * (nouvelle session) et à chaque nouveau jeton ([onNewToken]), seulement s'il
  * diffère du dernier envoyé pour cet appareil. Un échec (hors ligne) est
  * simplement réessayé au prochain lancement. Les [addTokenListener] reçoivent
- * aussi chaque jeton connu (enregistrement auprès de Wenn, jalon 5).
+ * aussi chaque jeton connu (enregistrement auprès de Wenn).
  *
  * @param firebaseReady false sans `google-services.json` (build local) : rien n'est fait.
  * @param fetchToken jeton courant de FirebaseMessaging.
@@ -64,8 +64,9 @@ class PushTokenManager(
         }
     }
 
-    private suspend fun refresh() {
-        if (!firebaseReady()) return
+    /** Jeton FCM courant (dernier connu si Firebase ne répond pas) ; null sans Firebase. */
+    suspend fun currentToken(): String? {
+        if (!firebaseReady()) return null
         val token = try {
             fetchToken()
         } catch (e: CancellationException) {
@@ -73,8 +74,13 @@ class PushTokenManager(
         } catch (e: Exception) {
             Log.w(TAG, "Jeton FCM indisponible", e)
             null
-        } ?: prefs.getString(KEY_TOKEN, null) ?: return
+        } ?: return prefs.getString(KEY_TOKEN, null)
         prefs.edit { putString(KEY_TOKEN, token) }
+        return token
+    }
+
+    private suspend fun refresh() {
+        val token = currentToken() ?: return
         deliver(token)
     }
 

@@ -59,6 +59,8 @@ data class PlannedReminder(
     val title: String,
     val body: String,
     val eventId: String,
+    /** Début de l'occurrence visée (jour ouvert par un tap sur la notification). */
+    val occurrence: Instant,
 )
 
 data class ReminderPlan(
@@ -99,6 +101,7 @@ fun planReminders(events: List<ReminderEvent>, now: ZonedDateTime = ZonedDateTim
                     title = REMINDER_TITLE,
                     body = "${event.title} — ${reminderRelativeLabel(minutesBefore)}",
                     eventId = event.id,
+                    occurrence = occurrence,
                 ),
             )
         }
