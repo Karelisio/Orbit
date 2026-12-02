@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Orbit</string>
+    <string name="sync_channel_name">Synchronisation</string>
+    <string name="sync_channel_description">Affichée brièvement pendant une synchronisation en arrière-plan.</string>
+    <string name="sync_notification_text">Synchronisation…</string>
 </resources>
