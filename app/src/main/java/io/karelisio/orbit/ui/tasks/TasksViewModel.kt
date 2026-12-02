@@ -25,6 +25,10 @@ data class TaskUi(
     val assignee: String?,
     /** Couleur fixe de la personne assignée. */
     val assigneeColorHex: String,
+    /** Coche affichée (celle de l'animation tant que la tâche est retenue). */
+    val checked: Boolean = task.done,
+    /** Carte en train de se replier avant de changer de section. */
+    val leaving: Boolean = false,
 )
 
 data class TasksUiState(
@@ -50,11 +54,14 @@ class TasksViewModel(container: AppContainer) : OrbitScreenViewModel() {
     private val _sheet = MutableStateFlow<TaskSheetState?>(null)
     val sheet: StateFlow<TaskSheetState?> = _sheet.asStateFlow()
 
+    private val settler = TaskSettler(viewModelScope)
+
     val state: StateFlow<TasksUiState> = combine(
         repository.tasks,
         container.spaceStore.space,
-        container.sessionStore.session
-    ) { tasks, space, session ->
+        container.sessionStore.session,
+        settler.held
+    ) { tasks, space, session, held ->
         val memberId = session?.memberId
         val ownerId = space?.couple?.ownerId
         val partnerOfSpace = space?.couple?.partnerId
@@ -64,9 +71,11 @@ class TasksViewModel(container: AppContainer) : OrbitScreenViewModel() {
             overdue = isOverdue(task, today),
             detail = taskDetailLabel(task, today),
             assignee = assigneeLabel(task.assignedTo, memberId),
-            assigneeColorHex = eventDisplayColor(task.assignedTo, null, ownerId, partnerOfSpace)
+            assigneeColorHex = eventDisplayColor(task.assignedTo, null, ownerId, partnerOfSpace),
+            checked = displayedChecked(task, held),
+            leaving = isLeaving(task, held)
         )
-        val lists = splitTasks(tasks)
+        val lists = splitTasks(applyHolds(tasks, held))
         TasksUiState(
             loaded = true,
             pending = lists.pending.map(::ui),
@@ -76,7 +85,11 @@ class TasksViewModel(container: AppContainer) : OrbitScreenViewModel() {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
 
-    fun toggle(id: String) = launchAction { repository.toggleTask(id) }
+    /** Coche / décoche : écrit tout de suite, la carte reste affichée le temps de l'animation ([animate]). */
+    fun toggle(task: OrbitTask, animate: Boolean) {
+        settler.hold(task, animate)
+        launchAction { repository.toggleTask(task.id) }
+    }
 
     // --- TaskSheet --------------------------------------------------------
 

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.karelisio.orbit.ui.components.OrbitingStars
 import io.karelisio.orbit.ui.orbitViewModel
 
 /**
@@ -94,6 +95,8 @@ private fun PairingContent(
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Signature : les deux astres du logo tournent puis se rejoignent.
+                OrbitingStars(size = 120.dp, modifier = Modifier.padding(bottom = 8.dp))
                 Text(
                     title,
                     style = MaterialTheme.typography.displayMedium,

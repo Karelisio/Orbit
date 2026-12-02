@@ -18,6 +18,9 @@ import io.karelisio.orbit.logic.statusFromSummary
 import io.karelisio.orbit.logic.togetherDuration
 import io.karelisio.orbit.logic.upcomingOccurrences
 import io.karelisio.orbit.ui.OrbitScreenViewModel
+import io.karelisio.orbit.ui.tasks.TaskRowUi
+import io.karelisio.orbit.ui.tasks.TaskSettler
+import io.karelisio.orbit.ui.tasks.pendingTaskRows
 import io.karelisio.orbit.ui.journal.JournalNoteUi
 import io.karelisio.orbit.ui.journal.journalNoteUi
 import io.karelisio.orbit.ui.journal.sortJournal
@@ -44,7 +47,7 @@ data class HomeUiState(
     val sections: Set<HomeSection> = HomeSection.entries.toSet(),
     val together: TogetherUi? = null,
     val upcoming: List<UpcomingEventUi> = emptyList(),
-    val pendingTasks: List<OrbitTask> = emptyList(),
+    val pendingTasks: List<TaskRowUi> = emptyList(),
     val wennLinked: Boolean = false,
     /** Problème du lien Wenn (révoqué, mauvais jeton) à afficher sur la carte cycle. */
     val wennProblem: String? = null,
@@ -57,6 +60,7 @@ data class HomeUiState(
 /** Accueil : tout est lu dans Room et les stores locaux (hors ligne compris). */
 class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel() {
     private val repository = container.repository
+    private val settler = TaskSettler(viewModelScope)
 
     /** Horloge à la minute : un événement passé quitte l'accueil sans relancer l'appli. */
     private val clock: Flow<ZonedDateTime> = flow {
@@ -66,9 +70,11 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
         }
     }
 
+    private val tasks = combine(repository.tasks, settler.held, ::pendingTaskRows)
+
     private val data = combine(
         repository.events,
-        repository.tasks,
+        tasks,
         repository.journal,
         container.spaceStore.space,
         clock
@@ -103,7 +109,7 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
                     countdown = countdownLabel(occursAt, now)
                 )
             },
-            pendingTasks = tasks.filter { !it.done }.take(HOME_TASK_COUNT),
+            pendingTasks = tasks.take(HOME_TASK_COUNT),
             wennLinked = linked,
             wennProblem = problem,
             cycle = statusFromSummary(summary, now.toLocalDate()).takeIf { it.available },
@@ -111,11 +117,15 @@ class HomeViewModel(private val container: AppContainer) : OrbitScreenViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    fun toggleTask(id: String) = launchAction { repository.toggleTask(id) }
+    /** Coche : écrit tout de suite, la ligne reste le temps de la coche et du repli ([animate]). */
+    fun toggleTask(task: OrbitTask, animate: Boolean) {
+        settler.hold(task, animate)
+        launchAction { repository.toggleTask(task.id) }
+    }
 
     private data class HomeData(
         val events: List<OrbitEvent>,
-        val tasks: List<OrbitTask>,
+        val tasks: List<TaskRowUi>,
         val journal: List<OrbitJournalEntry>,
         val space: SpaceInfo?,
         val now: ZonedDateTime,

@@ -2,6 +2,11 @@
 
 package io.karelisio.orbit.ui.tasks
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +25,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -35,15 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.karelisio.orbit.ui.components.CascadeItem
 import io.karelisio.orbit.ui.components.CollectMessages
-import io.karelisio.orbit.ui.components.EmptyText
+import io.karelisio.orbit.ui.components.AnimatedCheck
+import io.karelisio.orbit.ui.components.EmptyState
+import io.karelisio.orbit.ui.components.animateItemExpressive
+import io.karelisio.orbit.ui.components.rememberToggleHaptic
 import io.karelisio.orbit.ui.components.ScreenHeader
 import io.karelisio.orbit.ui.components.SectionTitle
 import io.karelisio.orbit.ui.components.groupedItemShape
@@ -52,6 +57,7 @@ import io.karelisio.orbit.ui.components.screenInsets
 import io.karelisio.orbit.ui.navigation.LocalBottomBarSpace
 import io.karelisio.orbit.ui.orbitViewModel
 import io.karelisio.orbit.ui.plural
+import io.karelisio.orbit.ui.theme.LocalAnimationsEnabled
 import io.karelisio.orbit.ui.theme.rememberPersonColors
 
 /** Tâches : à faire puis terminées, FAB « Nouvelle tâche », TaskSheet pour créer / modifier. */
@@ -63,7 +69,13 @@ fun TasksScreen() {
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
     val bottomSpace = LocalBottomBarSpace.current
-    val cascade = rememberCascade()
+    val cascade = rememberCascade(contentShown = state.loaded)
+    val animations = LocalAnimationsEnabled.current
+    val haptic = rememberToggleHaptic()
+    val onToggle: (TaskUi) -> Unit = { item ->
+        haptic(!item.checked)
+        viewModel.toggle(item.task, animations)
+    }
 
     Scaffold(
         contentWindowInsets = screenInsets(),
@@ -91,29 +103,29 @@ fun TasksScreen() {
             }
             if (!state.loaded) return@LazyColumn
             if (state.pending.isEmpty() && state.done.isEmpty()) {
-                item(key = "empty") { EmptyText("Aucune tâche pour l’instant.") }
+                item(key = "empty") { EmptyState("Aucune tâche pour l’instant.", Modifier.animateItemExpressive(this)) }
             }
             itemsIndexed(state.pending, key = { _, item -> item.task.id }) { index, item ->
-                CascadeItem(index, cascade, Modifier.animateItem()) {
+                CascadeItem(index, cascade, Modifier.animateItemExpressive(this)) {
                     TaskCard(
                         item = item,
                         shape = groupedItemShape(index, state.pending.size),
-                        onToggle = { viewModel.toggle(item.task.id) },
+                        onToggle = { onToggle(item) },
                         onOpen = { viewModel.openEdit(item.task) }
                     )
                 }
             }
             if (state.done.isNotEmpty()) {
                 item(key = "doneTitle") {
-                    SectionTitle("Terminées", Modifier.animateItem().padding(start = 4.dp, top = 20.dp, bottom = 6.dp))
+                    SectionTitle("Terminées", Modifier.animateItemExpressive(this).padding(start = 4.dp, top = 20.dp, bottom = 6.dp))
                 }
             }
             itemsIndexed(state.done, key = { _, item -> item.task.id }) { index, item ->
-                CascadeItem(state.pending.size + index, cascade, Modifier.animateItem()) {
+                CascadeItem(state.pending.size + index, cascade, Modifier.animateItemExpressive(this)) {
                     TaskCard(
                         item = item,
                         shape = groupedItemShape(index, state.done.size),
-                        onToggle = { viewModel.toggle(item.task.id) },
+                        onToggle = { onToggle(item) },
                         onOpen = { viewModel.openEdit(item.task) }
                     )
                 }
@@ -135,10 +147,27 @@ fun TasksScreen() {
     }
 }
 
+/**
+ * Carte d'une tâche : la case se transforme en coche, puis la carte se
+ * replie (ressort) avant de passer dans l'autre section.
+ */
 @Composable
 private fun TaskCard(item: TaskUi, shape: Shape, onToggle: () -> Unit, onOpen: () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = !item.leaving,
+        enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Top) + fadeOut(motion.fastEffectsSpec())
+    ) {
+        TaskCardContent(item, shape, onToggle, onOpen)
+    }
+}
+
+@Composable
+private fun TaskCardContent(item: TaskUi, shape: Shape, onToggle: () -> Unit, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val task = item.task
+    val checked = item.checked
     Card(
         onClick = onOpen,
         shape = shape,
@@ -149,17 +178,17 @@ private fun TaskCard(item: TaskUi, shape: Shape, onToggle: () -> Unit, onOpen: (
             modifier = Modifier.heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = task.done,
+            AnimatedCheck(
+                checked = checked,
                 onCheckedChange = { onToggle() },
-                modifier = Modifier.semantics { contentDescription = "Fait : ${task.title}" }
+                contentDescription = "Fait : ${task.title}"
             )
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 Text(
                     task.title,
                     style = MaterialTheme.typography.titleMedium,
-                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                    color = if (task.done) scheme.onSurfaceVariant else scheme.onSurface,
+                    textDecoration = if (checked) TextDecoration.LineThrough else null,
+                    color = if (checked) scheme.onSurfaceVariant else scheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

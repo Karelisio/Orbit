@@ -14,6 +14,9 @@ import io.karelisio.orbit.logic.eventDisplayColor
 import io.karelisio.orbit.logic.eventTimeRange
 import io.karelisio.orbit.logic.parseTimestamp
 import io.karelisio.orbit.ui.OrbitScreenViewModel
+import io.karelisio.orbit.ui.tasks.TaskRowUi
+import io.karelisio.orbit.ui.tasks.TaskSettler
+import io.karelisio.orbit.ui.tasks.pendingTaskRows
 import io.karelisio.orbit.ui.userMessage
 import java.time.LocalDate
 import kotlinx.coroutines.channels.Channel
@@ -42,7 +45,7 @@ data class CalendarUiState(
     val loaded: Boolean = false,
     val events: List<CalendarEventUi> = emptyList(),
     /** Tâches en attente avec échéance, par date « aaaa-mm-jj ». */
-    val tasksByDay: Map<String, List<OrbitTask>> = emptyMap(),
+    val tasksByDay: Map<String, List<TaskRowUi>> = emptyMap(),
     val summary: WennSummary? = null,
     val showPeriod: Boolean = true,
     val categories: List<OrbitEventCategory> = emptyList(),
@@ -86,7 +89,9 @@ class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewMo
         }
     }
 
-    private val rows = combine(repository.events, repository.tasks, repository.eventCategories, ::Triple)
+    private val settler = TaskSettler(viewModelScope)
+    private val tasks = combine(repository.tasks, settler.held, ::pendingTaskRows)
+    private val rows = combine(repository.events, tasks, repository.eventCategories, ::Triple)
     private val context = combine(
         container.spaceStore.space,
         container.sessionStore.session,
@@ -111,7 +116,7 @@ class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewMo
                     timeRange = eventTimeRange(timing.startsAt, parseTimestamp(event.endsAt), event.allDay)
                 )
             },
-            tasksByDay = tasks.filter { !it.done && it.dueDate != null }.groupBy { it.dueDate!! },
+            tasksByDay = tasks.filter { it.task.dueDate != null }.groupBy { it.task.dueDate!! },
             summary = ctx.summary,
             showPeriod = ctx.showPeriod,
             categories = categories,
@@ -124,7 +129,11 @@ class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewMo
         _selected.value = date
     }
 
-    fun toggleTask(id: String) = launchAction { repository.toggleTask(id) }
+    /** Coche : écrit tout de suite, la ligne reste le temps de la coche et du repli ([animate]). */
+    fun toggleTask(task: OrbitTask, animate: Boolean) {
+        settler.hold(task, animate)
+        launchAction { repository.toggleTask(task.id) }
+    }
 
     // --- EventSheet -------------------------------------------------------
 

@@ -41,7 +41,8 @@ import io.karelisio.orbit.logic.formatEuros
 import io.karelisio.orbit.ui.components.CascadeItem
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.Dot
-import io.karelisio.orbit.ui.components.EmptyText
+import io.karelisio.orbit.ui.components.EmptyState
+import io.karelisio.orbit.ui.components.animateItemExpressive
 import io.karelisio.orbit.ui.components.ScreenHeader
 import io.karelisio.orbit.ui.components.ShapeBadge
 import io.karelisio.orbit.ui.components.groupedItemShape
@@ -60,7 +61,7 @@ fun BudgetScreen() {
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
     val bottomSpace = LocalBottomBarSpace.current
-    val cascade = rememberCascade()
+    val cascade = rememberCascade(contentShown = state.loaded)
 
     Scaffold(
         contentWindowInsets = screenInsets(),
@@ -85,10 +86,10 @@ fun BudgetScreen() {
                 item(key = "balance") { BalanceCard(balance, Modifier.padding(bottom = 16.dp)) }
             }
             if (state.expenses.isEmpty()) {
-                item(key = "empty") { EmptyText("Aucune dépense enregistrée.") }
+                item(key = "empty") { EmptyState("Aucune dépense enregistrée.", Modifier.animateItemExpressive(this)) }
             }
             itemsIndexed(state.expenses, key = { _, item -> item.expense.id }) { index, item ->
-                CascadeItem(index, cascade, Modifier.animateItem()) {
+                CascadeItem(index, cascade, Modifier.animateItemExpressive(this)) {
                     ExpenseCard(item, groupedItemShape(index, state.expenses.size)) { viewModel.openEdit(item.expense) }
                 }
             }

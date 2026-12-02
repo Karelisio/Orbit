@@ -45,6 +45,10 @@ fun OrbitRoot() {
         migratedFromCapacitor = migrated,
         onboardingDone = onboardingDone
     )
+    // Onboarding / appairage : rien à charger, le splash peut partir. L'appli
+    // appairée le libère à la première émission de l'accueil (HomeScreen).
+    val splashGate = LocalSplashGate.current
+    LaunchedEffect(screen) { if (screen != RootScreen.APP) splashGate?.markReady() }
     Surface(color = MaterialTheme.colorScheme.surface) {
         AnimatedContent(
             targetState = screen,

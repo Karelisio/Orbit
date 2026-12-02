@@ -3,6 +3,9 @@ package io.karelisio.orbit
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -12,15 +15,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.karelisio.orbit.deeplink.calendarDateFromLink
 import io.karelisio.orbit.ui.LocalAppContainer
+import io.karelisio.orbit.ui.LocalSplashGate
 import io.karelisio.orbit.ui.OrbitRoot
+import io.karelisio.orbit.ui.SplashGate
 import io.karelisio.orbit.ui.theme.OrbitTheme
+import io.karelisio.orbit.ui.theme.systemAnimationsDisabled
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
+        val splashGate = SplashGate(SystemClock.uptimeMillis())
+        // Recréation (rotation…) : contenu déjà en mémoire, pas de splash prolongé.
+        if (savedInstanceState != null) splashGate.markReady()
+        splash.setKeepOnScreenCondition { splashGate.keepOnScreen(SystemClock.uptimeMillis()) }
+        splash.setOnExitAnimationListener(::animateSplashExit)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as OrbitApp).container
@@ -39,11 +51,48 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            CompositionLocalProvider(LocalAppContainer provides container) {
+            CompositionLocalProvider(LocalAppContainer provides container, LocalSplashGate provides splashGate) {
                 OrbitTheme(dark = dark, preferThemeImage = preferThemeImage, themeSeed = themeSeed) {
                     OrbitRoot()
                 }
             }
+        }
+    }
+
+    /**
+     * Sortie du splash : une fois les astres rejoints, l'icône grossit et
+     * s'estompe pendant que le fond s'efface (rien si les animations sont
+     * supprimées). Toute erreur (vue d'icône absente chez certains
+     * constructeurs) retire simplement le splash.
+     */
+    private fun animateSplashExit(provider: SplashScreenViewProvider) {
+        if (systemAnimationsDisabled(this)) {
+            provider.remove()
+            return
+        }
+        try {
+            // Laisse l'icône animée finir (attente plafonnée).
+            val iconEnd = provider.iconAnimationStartMillis + provider.iconAnimationDurationMillis
+            val wait = (iconEnd - SystemClock.uptimeMillis()).coerceIn(0L, SPLASH_MAX_ICON_WAIT_MS)
+            val interpolator = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+            provider.iconView.animate()
+                .setStartDelay(wait)
+                .scaleX(1.6f)
+                .scaleY(1.6f)
+                .alpha(0f)
+                .setInterpolator(interpolator)
+                .setDuration(SPLASH_EXIT_MS)
+                .start()
+            provider.view.animate()
+                .alpha(0f)
+                .setStartDelay(wait + SPLASH_EXIT_MS / 3)
+                .setDuration(SPLASH_EXIT_MS * 2 / 3)
+                .setInterpolator(interpolator)
+                .withEndAction { provider.remove() }
+                .start()
+        } catch (e: RuntimeException) {
+            Log.w("Orbit", "Animation de sortie du splash impossible", e)
+            provider.remove()
         }
     }
 
@@ -69,5 +118,10 @@ class MainActivity : ComponentActivity() {
             container.calendarRequests.request(date)
         }
         intent.data = null
+    }
+
+    private companion object {
+        const val SPLASH_EXIT_MS = 320L
+        const val SPLASH_MAX_ICON_WAIT_MS = 600L
     }
 }

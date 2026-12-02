@@ -95,10 +95,13 @@ import io.karelisio.orbit.data.prefs.HomeSection
 import io.karelisio.orbit.data.prefs.NavTab
 import io.karelisio.orbit.data.prefs.WidgetFontScale
 import io.karelisio.orbit.ui.DELETE_CONFIRMATION
+import io.karelisio.orbit.ui.components.Cascade
+import io.karelisio.orbit.ui.components.CascadeItem
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.ConfirmDialog
 import io.karelisio.orbit.ui.components.DateField
 import io.karelisio.orbit.ui.components.SwitchRow
+import io.karelisio.orbit.ui.components.rememberCascade
 import io.karelisio.orbit.ui.components.rememberPermissionStatus
 import io.karelisio.orbit.ui.components.screenInsets
 import io.karelisio.orbit.ui.isDeleteConfirmation
@@ -165,6 +168,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
+        val cascade = rememberCascade()
         Column(
             modifier = Modifier
                 .padding(padding)
@@ -179,7 +183,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 CrashAlertCard(current, onSeen = viewModel::markCrashSeen)
             }
 
-            SettingsSection("Espace") {
+            SettingsSection("Espace", 0, cascade) {
                 SpaceSettings(
                     space = space,
                     isOwner = isOwner,
@@ -194,7 +198,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
 
-            SettingsSection("Cycle (Wenn)") {
+            SettingsSection("Cycle (Wenn)", 1, cascade) {
                 WennSettings(
                     linked = wennLinked,
                     problem = wennProblem,
@@ -206,7 +210,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
 
-            SettingsSection("Apparence") {
+            SettingsSection("Apparence", 2, cascade) {
                 Text("Thème", style = MaterialTheme.typography.titleSmall)
                 ThemePicker(themeMode, viewModel::setThemeMode)
                 HorizontalDivider()
@@ -232,7 +236,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 HintText("Propre à ce téléphone.")
             }
 
-            SettingsSection("Calendrier et widgets") {
+            SettingsSection("Calendrier et widgets", 3, cascade) {
                 SwitchRow("Afficher discrètement les règles (Wenn) dans le calendrier", showPeriodInCalendar, onChange = viewModel::setShowPeriodInCalendar)
                 SwitchRow("Afficher discrètement les règles (Wenn) sur le widget", showPeriodInWidget, onChange = viewModel::setShowPeriodInWidget)
                 HorizontalDivider()
@@ -241,8 +245,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 FontScalePicker(widgetFontScale, viewModel::setWidgetFontScale)
             }
 
-            SettingsSection("Autorisations") { PermissionSettings(permissions) }
-            SettingsSection("Mises à jour") {
+            SettingsSection("Autorisations", 4, cascade) { PermissionSettings(permissions) }
+            SettingsSection("Mises à jour", 5, cascade) {
                 UpdateSettings(
                     version = viewModel.currentVersion,
                     autoCheck = viewModel.autoUpdateCheck,
@@ -251,7 +255,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onShow = viewModel::showUpdate
                 )
             }
-            SettingsSection("Dernière fermeture brutale") {
+            SettingsSection("Dernière fermeture brutale", 6, cascade) {
                 CrashSettings(crash, onCopied = viewModel::markCrashSeen, onClear = viewModel::clearCrash)
             }
 
@@ -304,7 +308,14 @@ fun SettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsSection(title: String, index: Int, cascade: Cascade, content: @Composable ColumnScope.() -> Unit) {
+    CascadeItem(index, cascade) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SettingsSectionContent(title, content) }
+    }
+}
+
+@Composable
+private fun SettingsSectionContent(title: String, content: @Composable ColumnScope.() -> Unit) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,

@@ -2,6 +2,11 @@
 
 package io.karelisio.orbit.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +34,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -43,23 +47,28 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.karelisio.orbit.R
-import io.karelisio.orbit.data.model.OrbitTask
 import io.karelisio.orbit.data.prefs.HomeSection
 import io.karelisio.orbit.logic.CyclePhase
 import io.karelisio.orbit.logic.CycleStatus
 import io.karelisio.orbit.logic.cycleDetailLabel
 import io.karelisio.orbit.logic.cyclePhaseLabel
 import io.karelisio.orbit.ui.LocalAppContainer
+import io.karelisio.orbit.ui.LocalSplashGate
+import io.karelisio.orbit.ui.components.CascadeItem
+import io.karelisio.orbit.ui.components.CompactEmptyState
+import io.karelisio.orbit.ui.components.RollingText
+import io.karelisio.orbit.ui.components.animateItemExpressive
+import io.karelisio.orbit.ui.components.rememberCascade
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.Dot
 import io.karelisio.orbit.ui.components.EmptyText
@@ -71,6 +80,9 @@ import io.karelisio.orbit.ui.components.screenInsets
 import io.karelisio.orbit.ui.journal.JournalNoteUi
 import io.karelisio.orbit.ui.navigation.LocalBottomBarSpace
 import io.karelisio.orbit.ui.orbitViewModel
+import io.karelisio.orbit.ui.tasks.TaskCheckRows
+import io.karelisio.orbit.ui.tasks.TaskRowUi
+import io.karelisio.orbit.ui.theme.LocalAnimationsEnabled
 import io.karelisio.orbit.ui.theme.rememberPersonColors
 
 @Composable
@@ -84,6 +96,11 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
+    val cascade = rememberCascade(contentShown = state.loaded)
+    val animations = LocalAnimationsEnabled.current
+    // L'écran de démarrage part dès que l'accueil a son contenu (Room lu).
+    val splashGate = LocalSplashGate.current
+    LaunchedEffect(state.loaded) { if (state.loaded) splashGate?.markReady() }
 
     Scaffold(
         contentWindowInsets = screenInsets(),
@@ -97,28 +114,34 @@ fun HomeScreen(
             item(key = "header") { HomeHeader(onOpenSettings) }
             if (!state.loaded) return@LazyColumn
             val sections = state.sections
+            // Rang de chaque carte dans la cascade d'apparition.
+            var rank = 0
+            fun LazyListScope.card(key: String, content: @Composable () -> Unit) {
+                val index = rank++
+                item(key = key) { CascadeItem(index, cascade, Modifier.animateItemExpressive(this)) { content() } }
+            }
             if (HomeSection.TOGETHER in sections) {
-                item(key = "together") { TogetherCard(state.together, onOpenSettings) }
+                card("together") { TogetherCard(state.together, onOpenSettings) }
             }
             if (HomeSection.CYCLE in sections) {
                 val cycle = state.cycle
                 val problem = state.wennProblem
                 when {
-                    !state.wennLinked -> item(key = "wenn") {
+                    !state.wennLinked -> card("wenn") {
                         LinkWennCard("Relier à Wenn", problem ?: "Le résumé du cycle s’affichera ici. Lien à faire dans Réglages.", onOpenSettings)
                     }
-                    cycle != null -> item(key = "cycle") { CycleCard(cycle, problem) }
-                    problem != null -> item(key = "wenn") { LinkWennCard("Lien avec Wenn", problem, onOpenSettings) }
+                    cycle != null -> card("cycle") { CycleCard(cycle, problem) }
+                    problem != null -> card("wenn") { LinkWennCard("Lien avec Wenn", problem, onOpenSettings) }
                 }
             }
             if (HomeSection.EVENTS in sections) {
-                item(key = "events") { EventsSection(state.upcoming, onOpenCalendar) }
+                card("events") { EventsSection(state.upcoming, onOpenCalendar) }
             }
             if (HomeSection.TASKS in sections) {
-                item(key = "tasks") { TasksSection(state.pendingTasks, viewModel::toggleTask, onOpenTasks) }
+                card("tasks") { TasksSection(state.pendingTasks, { viewModel.toggleTask(it.task, animations) }, onOpenTasks) }
             }
             if (HomeSection.JOURNAL in sections) {
-                item(key = "journal") { LastNoteSection(state.lastNote, onOpenJournal) }
+                card("journal") { LastNoteSection(state.lastNote, onOpenJournal) }
             }
             if (sections.isEmpty()) {
                 item(key = "empty") {
@@ -190,10 +213,12 @@ private fun TogetherCard(together: TogetherUi?, onOpenSettings: () -> Unit) {
                     )
                 } else {
                     Text("Ensemble depuis", style = MaterialTheme.typography.labelLarge)
-                    Text(together.duration, style = MaterialTheme.typography.headlineMediumEmphasized)
-                    Text(
-                        "${together.totalDays} jours au total · depuis le ${together.since}",
-                        style = MaterialTheme.typography.bodyMedium
+                    // Les chiffres roulent jusqu'à leur valeur au premier affichage.
+                    RollingText(together.duration, style = MaterialTheme.typography.headlineMediumEmphasized)
+                    RollingText(
+                        "${together.totalDays} jours au total",
+                        style = MaterialTheme.typography.bodyMedium,
+                        staticSuffix = "· depuis le ${together.since}"
                     )
                 }
             }
@@ -280,7 +305,7 @@ private fun EventsSection(upcoming: List<UpcomingEventUi>, onOpenCalendar: () ->
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Prochains événements")
         if (upcoming.isEmpty()) {
-            EmptyText("Rien de prévu pour l’instant.")
+            CompactEmptyState("Rien de prévu pour l’instant.")
         } else {
             ListCard {
                 upcoming.forEachIndexed { index, event ->
@@ -321,27 +346,23 @@ private fun UpcomingRow(event: UpcomingEventUi) {
 }
 
 @Composable
-private fun TasksSection(tasks: List<OrbitTask>, onToggle: (String) -> Unit, onOpenTasks: () -> Unit) {
+private fun TasksSection(tasks: List<TaskRowUi>, onToggle: (TaskRowUi) -> Unit, onOpenTasks: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Tâches en cours")
-        if (tasks.isEmpty()) {
-            EmptyText("Tout est fait ✨")
-        } else {
-            ListCard {
-                tasks.forEachIndexed { index, task ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle(task.id) })
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = task.done, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-                        Text(task.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    }
-                }
+        // Dernière tâche cochée : la carte laisse place à l'état vide pendant le repli.
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = tasks.all { it.leaving },
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()))
+                    .using(SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() })
+            },
+            label = "tasks"
+        ) { allDone ->
+            if (allDone) {
+                CompactEmptyState("Tout est fait ✨")
+            } else {
+                ListCard { TaskCheckRows(tasks, onToggle) }
             }
         }
         LinkButton("Voir toutes les tâches", onOpenTasks)
@@ -353,7 +374,7 @@ private fun LastNoteSection(note: JournalNoteUi?, onOpenJournal: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Dernière note")
         if (note == null) {
-            EmptyText("Aucune note pour l’instant.")
+            CompactEmptyState("Aucune note pour l’instant.")
         } else {
             val author = rememberPersonColors(note.authorColorHex)
             ListCard {

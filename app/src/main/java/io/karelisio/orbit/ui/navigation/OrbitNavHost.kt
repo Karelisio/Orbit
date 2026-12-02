@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package io.karelisio.orbit.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,8 +49,9 @@ import kotlinx.coroutines.flow.filterNotNull
 /**
  * Navigation de l'appli appairée : onglets (Accueil, Calendrier, Tâches,
  * Budget, Journal) sous une barre flottante, Réglages par-dessus l'Accueil.
- * Le geste retour prédictif est géré par navigation-compose (transitions
- * « pop » jouées au rythme du geste) ; depuis un onglet, retour à l'Accueil.
+ * Le geste retour prédictif est géré par navigation-compose : les
+ * transitions « pop » (voir [predictiveBackExit]) sont jouées au rythme du
+ * geste ; depuis un onglet, retour à l'Accueil.
  */
 @Composable
 fun OrbitNavHost() {
@@ -67,7 +72,8 @@ fun OrbitNavHost() {
                 enterTransition = { fadeThroughIn() },
                 exitTransition = { fadeThroughOut() },
                 popEnterTransition = { fadeThroughIn() },
-                popExitTransition = { fadeThroughOut() }
+                // Retour (geste prédictif compris) : l'onglet rétrécit au rythme du doigt.
+                popExitTransition = { predictiveBackExit() }
             ) {
                 composable<HomeRoute>(
                     exitTransition = {
@@ -92,17 +98,18 @@ fun OrbitNavHost() {
                 composable<JournalRoute> { JournalScreen() }
                 composable<SettingsRoute>(
                     enterTransition = { sharedAxisXIn(forward = true) },
-                    popExitTransition = { sharedAxisXOut(forward = false) }
+                    popExitTransition = { predictiveBackExit() }
                 ) {
                     SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
                 }
             }
         }
 
+        val motion = MaterialTheme.motionScheme
         AnimatedVisibility(
             visible = barVisible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it },
+            exit = fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { it },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ : splash à icône animée (les deux astres tournent puis se
+         rejoignent, ≤ 1000 ms). Avant Android 12, core-splashscreen n'anime
+         pas l'icône : on garde l'icône fixe (values/themes.xml). -->
+    <style name="Theme.Orbit.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_animated</item>
+        <item name="windowSplashScreenAnimationDuration">950</item>
+        <item name="postSplashScreenTheme">@style/Theme.Orbit</item>
+    </style>
+</resources>

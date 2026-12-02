@@ -2,7 +2,6 @@
 
 package io.karelisio.orbit.ui.journal
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -64,7 +63,10 @@ import io.karelisio.orbit.ui.components.Cascade
 import io.karelisio.orbit.ui.components.CascadeItem
 import io.karelisio.orbit.ui.components.CollectMessages
 import io.karelisio.orbit.ui.components.ConfirmDialog
-import io.karelisio.orbit.ui.components.EmptyText
+import io.karelisio.orbit.ui.components.EmptyState
+import io.karelisio.orbit.ui.components.animateItemExpressive
+import io.karelisio.orbit.ui.components.predictiveBack
+import io.karelisio.orbit.ui.components.rememberPredictiveBack
 import io.karelisio.orbit.ui.components.ScreenHeader
 import io.karelisio.orbit.ui.components.rememberCascade
 import io.karelisio.orbit.ui.components.screenInsets
@@ -90,9 +92,11 @@ fun JournalScreen() {
     val bottomSpace = LocalBottomBarSpace.current
     val animations = LocalAnimationsEnabled.current
     val listState = rememberLazyListState()
-    val cascade = rememberCascade()
+    val cascade = rememberCascade(contentShown = state.loaded)
 
-    BackHandler(enabled = editor != null, onBack = viewModel::close)
+    // Retour prédictif : pendant le geste, l'éditeur rétrécit et laisse
+    // deviner la liste ; validé, il se referme dans sa carte.
+    val back = rememberPredictiveBack(enabled = editor != null, onBack = viewModel::close)
 
     Scaffold(
         contentWindowInsets = screenInsets(),
@@ -127,6 +131,7 @@ fun JournalScreen() {
                         editor = current,
                         shared = shared,
                         bottomSpace = bottomSpace,
+                        modifier = Modifier.predictiveBack(back),
                         onText = viewModel::updateText,
                         onSave = viewModel::save,
                         onAskDelete = viewModel::askDelete,
@@ -188,10 +193,10 @@ private fun JournalList(
                 ScreenHeader("Journal", subtitle = if (state.loaded) plural(state.notes.size, "note") else null)
             }
             if (state.loaded && state.notes.isEmpty()) {
-                item(key = "empty") { EmptyText("Aucune note pour l’instant.") }
+                item(key = "empty") { EmptyState("Aucune note pour l’instant.", Modifier.animateItemExpressive(this)) }
             }
             itemsIndexed(state.notes, key = { _, note -> note.entry.id }) { index, note ->
-                CascadeItem(index, cascade, Modifier.animateItem()) {
+                CascadeItem(index, cascade, Modifier.animateItemExpressive(this)) {
                     NoteCard(note, shared, onOpen)
                 }
             }
@@ -251,6 +256,7 @@ private fun JournalEditor(
     editor: JournalEditorState,
     shared: SharedScopes,
     bottomSpace: Dp,
+    modifier: Modifier,
     onText: (String) -> Unit,
     onSave: () -> Unit,
     onAskDelete: (Boolean) -> Unit,
@@ -259,7 +265,7 @@ private fun JournalEditor(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(28.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomSpace)
             .sharedNote(shared, rememberNoteState(shared, editor.sharedKey))

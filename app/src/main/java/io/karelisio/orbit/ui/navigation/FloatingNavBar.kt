@@ -40,6 +40,7 @@ fun FloatingNavBar(
     onSelect: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val motion = MaterialTheme.motionScheme
     HorizontalFloatingToolbar(
         expanded = true,
         modifier = modifier,
@@ -67,10 +68,12 @@ fun FloatingNavBar(
                     if (isSelected) destination.selectedIcon else destination.icon,
                     contentDescription = if (isSelected) null else destination.label
                 )
+                // Libellé qui se déploie / se replie avec les ressorts du thème :
+                // la pilule de l'onglet glisse d'une icône à l'autre sans à-coup.
                 AnimatedVisibility(
                     visible = isSelected,
-                    enter = fadeIn() + expandHorizontally(),
-                    exit = fadeOut() + shrinkHorizontally()
+                    enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.fastSpatialSpec()),
+                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec())
                 ) {
                     Row {
                         Spacer(Modifier.width(8.dp))

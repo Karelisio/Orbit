@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -60,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -69,11 +69,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.karelisio.orbit.R
 import io.karelisio.orbit.system.SystemSettings
 import io.karelisio.orbit.ui.LocalAppContainer
 import io.karelisio.orbit.ui.components.PermissionBadge
 import io.karelisio.orbit.ui.components.PermissionStatus
+import io.karelisio.orbit.ui.components.OrbitingStars
 import io.karelisio.orbit.ui.components.ShapeBadge
 import io.karelisio.orbit.ui.components.rememberNotificationRequest
 import io.karelisio.orbit.ui.components.rememberPermissionStatus
@@ -97,8 +97,11 @@ fun OnboardingScreen(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val permissions = rememberPermissionStatus()
     val animations = LocalAnimationsEnabled.current
+    val pageSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val goTo: (Int) -> Unit = { page ->
-        scope.launch { if (animations) pagerState.animateScrollToPage(page) else pagerState.scrollToPage(page) }
+        scope.launch {
+            if (animations) pagerState.animateScrollToPage(page, animationSpec = pageSpec) else pagerState.scrollToPage(page)
+        }
     }
 
     // Espace créé ou rejoint sur la page d'appairage : page suivante d'office.
@@ -107,7 +110,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
         if (paired && !wasPaired) {
             val next = pages.indexOf(OnboardingPage.PAIRING) + 1
             if (pagerState.currentPage == next - 1 && next in pages.indices) {
-                if (animations) pagerState.animateScrollToPage(next) else pagerState.scrollToPage(next)
+                if (animations) pagerState.animateScrollToPage(next, animationSpec = pageSpec) else pagerState.scrollToPage(next)
             }
         }
         wasPaired = paired
@@ -118,7 +121,11 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                )
             ) { index ->
                 val page = pages[index]
                 val offset = if (animations) pagerState.offsetOf(index) else 0f
@@ -188,11 +195,12 @@ private fun OnboardingPageContent(page: OnboardingPage, permissions: PermissionS
             modifier = Modifier.graphicsLayer { translationX = pageOffset * size.width * 0.5f }
         ) {
             if (icon == null) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_launcher_monochrome),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(150.dp)
+                // Bienvenue : la signature d'Orbit, les deux astres en orbite.
+                OrbitingStars(
+                    size = 150.dp,
+                    ringColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
+                    bigStarColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    smallStarColor = MaterialTheme.colorScheme.tertiary
                 )
             } else {
                 Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(64.dp))

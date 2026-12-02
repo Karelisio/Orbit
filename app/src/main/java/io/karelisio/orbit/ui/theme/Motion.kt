@@ -19,16 +19,20 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
  */
 val LocalAnimationsEnabled = compositionLocalOf { true }
 
-private fun animationsDisabled(context: Context): Boolean =
+/**
+ * « Supprimer les animations » (accessibilité) ou échelle d'animation à 0
+ * (options pour les développeurs) : les deux règlent la même valeur système.
+ */
+fun systemAnimationsDisabled(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 /** Lit le réglage système, relu à chaque retour dans l'appli (ON_RESUME). */
 @Composable
 internal fun rememberSystemAnimationsEnabled(): Boolean {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(!animationsDisabled(context)) }
+    var enabled by remember { mutableStateOf(!systemAnimationsDisabled(context)) }
     LifecycleResumeEffect(context) {
-        enabled = !animationsDisabled(context)
+        enabled = !systemAnimationsDisabled(context)
         onPauseOrDispose {}
     }
     return enabled

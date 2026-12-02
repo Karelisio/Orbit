@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 
@@ -38,3 +39,15 @@ fun sharedAxisXIn(forward: Boolean): EnterTransition =
 fun sharedAxisXOut(forward: Boolean): ExitTransition =
     slideOutHorizontally(tween(DURATION_MS)) { width -> (if (forward) -width else width) / AXIS_SHIFT } +
         fadeOut(tween(OUT_MS, easing = FastOutLinearInEasing))
+
+/** Échelle de l'écran quitté au bout du geste retour (aperçu prédictif, comme le système). */
+private const val BACK_SCALE = 0.9f
+
+/**
+ * Sortie d'un écran au retour (« pop ») : jouée au rythme du geste retour
+ * prédictif, l'écran rétrécit vers 90 % en laissant voir celui du dessous,
+ * et ne s'efface qu'en fin de course (geste validé).
+ */
+fun predictiveBackExit(): ExitTransition =
+    scaleOut(tween(DURATION_MS, easing = LinearOutSlowInEasing), targetScale = BACK_SCALE) +
+        fadeOut(tween(OUT_MS, delayMillis = DURATION_MS - OUT_MS, easing = FastOutLinearInEasing))

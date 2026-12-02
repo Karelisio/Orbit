@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône animée du splash (Android 12+, ≤ 1000 ms) : signature d'Orbit.
+     Départ = l'icône (ic_launcher_foreground : anneau de rayon 24, grand astre
+     en bas à gauche, petit en haut à droite) ; les deux astres font un tour
+     d'orbite l'un autour de l'autre, puis se rejoignent au centre avec un
+     léger rebond pendant que l'anneau s'estompe. Les astres sont posés sur
+     l'axe horizontal du groupe « orbit », tourné de −30° comme sur l'icône ;
+     leur glissement vers le centre se fait le long de cet axe. Même géométrie
+     que le composant Compose OrbitingStars. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <path
+                android:name="ring"
+                android:fillColor="#00000000"
+                android:pathData="M30,54 A24,24 0 1,0 78,54 A24,24 0 1,0 30,54 Z"
+                android:strokeAlpha="0.8"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="2.5" />
+            <group
+                android:name="orbit"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:rotation="-30">
+                <!-- Grand astre : centre (30, 54) avant rotation, glisse de +17,25 vers le centre. -->
+                <group android:name="big">
+                    <path
+                        android:fillColor="#FFFFFF"
+                        android:pathData="M22,54 A8,8 0 1,0 38,54 A8,8 0 1,0 22,54 Z" />
+                </group>
+                <!-- Petit astre : centre (78, 54) avant rotation, glisse de −17,25 vers le centre. -->
+                <group android:name="small">
+                    <path
+                        android:fillColor="#F3B6D6"
+                        android:pathData="M72.5,54 A5.5,5.5 0 1,0 83.5,54 A5.5,5.5 0 1,0 72.5,54 Z" />
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- Un tour d'orbite (accélère puis ralentit), fini à l'angle de l'icône. -->
+    <target android:name="orbit">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="700"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="rotation"
+                android:valueFrom="-30"
+                android:valueTo="330"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <!-- Puis les astres se rejoignent (se touchent au centre), avec un léger rebond. -->
+    <target android:name="big">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@android:interpolator/overshoot"
+                android:propertyName="translateX"
+                android:startOffset="620"
+                android:valueFrom="0"
+                android:valueTo="17.25"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="small">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@android:interpolator/overshoot"
+                android:propertyName="translateX"
+                android:startOffset="620"
+                android:valueFrom="0"
+                android:valueTo="-17.25"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="ring">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="strokeAlpha"
+                android:startOffset="620"
+                android:valueFrom="0.8"
+                android:valueTo="0.35"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>
