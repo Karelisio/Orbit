@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône de notification : silhouette blanche plate (même dessin que l'icône). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M4,12 A8,8 0 1,0 20,12 A8,8 0 1,0 4,12 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.07,16 A3,3 0 1,0 8.07,16 A3,3 0 1,0 2.07,16 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.73,8 A2.2,2.2 0 1,0 21.13,8 A2.2,2.2 0 1,0 16.73,8 Z" />
+</vector>

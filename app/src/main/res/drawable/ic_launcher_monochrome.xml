@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deux astres sur un anneau d'orbite, dans la zone sûre (66dp au centre de 108dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Anneau d'orbite fin (rayon 24) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:pathData="M30,54 A24,24 0 1,0 78,54 A24,24 0 1,0 30,54 Z" />
+    <!-- Grand astre, en bas à gauche de l'orbite -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M25.22,66 A8,8 0 1,0 41.22,66 A8,8 0 1,0 25.22,66 Z" />
+    <!-- Petit astre, en haut à droite -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69.28,42 A5.5,5.5 0 1,0 80.28,42 A5.5,5.5 0 1,0 69.28,42 Z" />
+</vector>
