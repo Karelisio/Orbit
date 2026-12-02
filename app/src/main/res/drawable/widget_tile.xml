@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond de tuile des widgets avant Android 12 (coins 24dp), teint au
+     conteneur primaire du thème par Glance. Android 12+ : couleur unie et
+     rayon du système (GlanceModifier.cornerRadius). <solid> explicite :
+     un <shape> teint sans lui se remplit d'une couleur arbitraire. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="24dp" />
+</shape>

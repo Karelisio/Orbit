@@ -31,6 +31,9 @@ import io.karelisio.orbit.update.UpdateChecker
 import io.karelisio.orbit.update.UpdateManager
 import io.karelisio.orbit.wenn.WennApi
 import io.karelisio.orbit.wenn.WennRepository
+import io.karelisio.orbit.widget.OrbitWidgets
+import io.karelisio.orbit.widget.WidgetUpdater
+import io.karelisio.orbit.widget.widgetSnapshots
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +74,7 @@ class AppContainer(context: Context) {
 
     /**
      * Enregistre un nettoyeur appelé après chaque effacement local de l'espace
-     * (`SessionStore.wipeLocal`) : widgets (jalon suivant), rappels.
+     * (`SessionStore.wipeLocal`) : widgets, rappels.
      */
     fun addLocalDataCleaner(cleaner: suspend () -> Unit) = sessionStore.addWipeListener(cleaner)
 
@@ -104,6 +107,11 @@ class AppContainer(context: Context) {
             events = repository.events,
             scope = appScope
         )
+    }
+
+    /** Redessine les quatre widgets à chaque changement de leurs données (Room, réglages, Wenn). */
+    val widgetUpdater: WidgetUpdater by lazy {
+        WidgetUpdater(widgetSnapshots(this), appScope, refresh = { OrbitWidgets.refreshAll(appContext) })
     }
 
     /** Lien profond io.karelisio.orbit://calendar?date=… en attente (widget, rappel). */

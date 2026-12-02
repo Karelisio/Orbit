@@ -85,6 +85,78 @@
             </intent-filter>
         </service>
 
+        <!-- Widget mini-calendrier du mois (Glance). Nom de classe repris de l'appli
+             Capacitor : les widgets déjà posés survivent à la mise à jour.
+             exported : le lanceur doit pouvoir lui envoyer APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".OrbitCalendarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_calendar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_calendar_info" />
+        </receiver>
+
+        <!-- Widget tâches en attente (Glance). Nom de classe repris de l'appli
+             Capacitor : les widgets déjà posés survivent à la mise à jour.
+             exported : le lanceur doit pouvoir lui envoyer APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".OrbitTasksWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_tasks_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tasks_info" />
+        </receiver>
+
+        <!-- Widget prochain événement, tâches et dernière note (Glance). Nom de classe repris de l'appli
+             Capacitor : les widgets déjà posés survivent à la mise à jour.
+             exported : le lanceur doit pouvoir lui envoyer APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".OrbitCombinedWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_combined_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_combined_info" />
+        </receiver>
+
+        <!-- Widget dernière note du journal (Glance). Nom de classe repris de l'appli
+             Capacitor : les widgets déjà posés survivent à la mise à jour.
+             exported : le lanceur doit pouvoir lui envoyer APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".OrbitJournalWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_journal_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_journal_info" />
+        </receiver>
+
+        <!-- Mise à jour de l'appli, date, heure ou fuseau changés : widgets redessinés. -->
+        <receiver
+            android:name=".widget.WidgetRefreshReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Résultat des sessions PackageInstaller (mise à jour in-app) :
              atteint seulement par le PendingIntent de l'appli. -->
         <receiver

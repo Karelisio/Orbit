@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Couleurs des aperçus de widgets (sélecteur) : violet de marque avant
+     Android 12, couleurs dynamiques du système ensuite (values-v31 en clair,
+     values-night-v31 en sombre : « night » seul l'emporterait sur « v31 »). -->
+<resources>
+    <color name="widget_preview_container">#EADDFF</color>
+    <color name="widget_preview_on_container">#21005D</color>
+    <color name="widget_preview_variant">#49454F</color>
+</resources>

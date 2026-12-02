@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aperçus de widgets en sombre, avant Android 12 : violet de marque sombre. -->
+<resources>
+    <color name="widget_preview_container">#4F378B</color>
+    <color name="widget_preview_on_container">#EADDFF</color>
+    <color name="widget_preview_variant">#CAC4D0</color>
+</resources>

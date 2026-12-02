@@ -4,4 +4,23 @@
     <string name="sync_channel_name">Synchronisation</string>
     <string name="sync_channel_description">Affichée brièvement pendant une synchronisation en arrière-plan.</string>
     <string name="sync_notification_text">Synchronisation…</string>
+    <!-- Widgets d'écran d'accueil (sélecteur de widgets). -->
+    <string name="widget_calendar_label">Calendrier</string>
+    <string name="widget_calendar_description">Orbit — mini calendrier du mois avec les jours d\'événements</string>
+    <string name="widget_tasks_label">Tâches</string>
+    <string name="widget_tasks_description">Orbit — tâches en attente</string>
+    <string name="widget_combined_label">Fusion</string>
+    <string name="widget_combined_description">Orbit — prochain événement, tâches et dernière note réunis</string>
+    <string name="widget_journal_label">Journal</string>
+    <string name="widget_journal_description">Orbit — dernière note du journal</string>
+    <string name="widget_preview_month">Décembre</string>
+    <string name="widget_preview_weekdays">L  M  M  J  V  S  D</string>
+    <string name="widget_preview_days">1  2  3  4  5  6  7</string>
+    <string name="widget_preview_tasks_count">3</string>
+    <string name="widget_preview_tasks_label">tâches à faire</string>
+    <string name="widget_preview_event">📅 Dîner — Demain à 20:00</string>
+    <string name="widget_preview_tasks_line">✅ 3 tâches à faire</string>
+    <string name="widget_preview_journal_title">📝 Journal</string>
+    <string name="widget_preview_journal_note">Merci pour cette belle journée ❤️</string>
+    <string name="widget_preview_journal_footer">Ton/ta partenaire · Hier</string>
 </resources>

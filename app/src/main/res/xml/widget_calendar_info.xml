@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendrier : quatre lignes sur quatre colonnes par défaut.
+     Deux règles de taille qui doivent dire la même chose : targetCellWidth/
+     Height (Android 12+, prioritaire) et minWidth/minHeight (repli, en cases
+     via 70 × cases − 30 dp : 40dp = 1 ligne, 110dp = 2, 250dp = 4). Pas de
+     maxResizeWidth/Height : un plafond sous la taille posée désactive les
+     poignées. Glance (OrbitWidgetReceivers.kt) : mise en page de chargement
+     par défaut, redessiné par l'appli (WidgetUpdater, WorkManager 30 min). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget_calendar_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="250dp"
+    android:minHeight="250dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="200dp"
+    android:previewLayout="@layout/widget_calendar_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="4"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    tools:targetApi="31" />

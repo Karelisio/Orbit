@@ -6,6 +6,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import io.karelisio.orbit.crash.CrashLog
 import io.karelisio.orbit.data.AppContainer
 import io.karelisio.orbit.reminders.ReminderNotifications
+import io.karelisio.orbit.widget.OrbitWidgets
+import io.karelisio.orbit.widget.WidgetUpdater
 
 class OrbitApp : Application() {
     val container: AppContainer by lazy { AppContainer(this) }
@@ -35,6 +37,13 @@ class OrbitApp : Application() {
         // événements (y compris ceux de l'autre téléphone reçus par la sync).
         ReminderNotifications.createChannel(this)
         container.reminderScheduler.start()
+        // Widgets : redessinés à chaque changement de leurs données (et au
+        // premier lancement après la mise à jour 1.1.x → 2.0), après un
+        // effacement local (état « non appairé »), et toutes les 30 min pour
+        // les libellés relatifs.
+        container.widgetUpdater.start()
+        container.addLocalDataCleaner { OrbitWidgets.refreshAll(this) }
+        WidgetUpdater.schedulePeriodic(this)
     }
 
     private companion object {

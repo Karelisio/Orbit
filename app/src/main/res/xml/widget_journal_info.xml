@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Journal : une ligne sur quatre colonnes par défaut.
+     Deux règles de taille qui doivent dire la même chose : targetCellWidth/
+     Height (Android 12+, prioritaire) et minWidth/minHeight (repli, en cases
+     via 70 × cases − 30 dp : 40dp = 1 ligne, 110dp = 2, 250dp = 4). Pas de
+     maxResizeWidth/Height : un plafond sous la taille posée désactive les
+     poignées. Glance (OrbitWidgetReceivers.kt) : mise en page de chargement
+     par défaut, redessiné par l'appli (WidgetUpdater, WorkManager 30 min). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget_journal_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="250dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
+    android:previewLayout="@layout/widget_journal_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    tools:targetApi="31" />
