@@ -75,7 +75,7 @@ class WidgetModelTest {
         val now = local(2026, 12, 3, 10, 0)
         val state = calendarWidgetState(snapshot(), YearMonth.of(2026, 12), now)
         assertEquals("Décembre 2026", state.monthLabel)
-        assertEquals("Aujourd'hui : Jeudi 3 décembre", state.todayLabel)
+        assertEquals("Rien aujourd'hui", state.subtitle)
         assertTrue(state.isCurrentMonth)
         // 1er décembre 2026 = mardi : une case vide devant, 5 semaines.
         assertEquals(5, state.weeks.size)
@@ -88,6 +88,16 @@ class WidgetModelTest {
     }
 
     @Test
+    fun currentMonthSubtitleCountsTodayEventsAndTasks() {
+        val now = local(2026, 12, 3, 10, 0)
+        val data = snapshot(
+            events = listOf(event("a", "Dentiste", iso(2026, 12, 3, 15)), event("b", "Dîner", iso(2026, 12, 4, 20))),
+            tasks = listOf(task("t", "Pain", "2026-12-03"), task("u", "Fait", "2026-12-03", done = true), task("v", "Plus tard", "2026-12-05"))
+        )
+        assertEquals("2 aujourd'hui", calendarWidgetState(data, YearMonth.of(2026, 12), now).subtitle)
+    }
+
+    @Test
     fun otherMonthKeepsRealTodayLabel() {
         val now = local(2026, 12, 3, 10, 0)
         val month = calendarMonth(now.toLocalDate(), 2)
@@ -95,7 +105,7 @@ class WidgetModelTest {
         val state = calendarWidgetState(snapshot(), month, now)
         assertFalse(state.isCurrentMonth)
         assertEquals("Février 2027", state.monthLabel)
-        assertEquals("Aujourd'hui : Jeudi 3 décembre", state.todayLabel)
+        assertEquals(BACK_TO_TODAY, state.subtitle)
         assertTrue(state.weeks.flatten().filterNotNull().none { it.isToday })
         assertEquals(YearMonth.of(2025, 12), calendarMonth(now.toLocalDate(), -12))
     }
@@ -165,21 +175,21 @@ class WidgetModelTest {
         )
         val state = tasksWidgetState(snapshot(tasks = tasks), now)
         assertEquals(5, state.count)
-        assertEquals("tâches à faire", state.countLabel)
+        assertEquals("5 restantes", state.subtitle)
         assertEquals(
             listOf(
-                TaskLine("En retard", "En retard"),
-                TaskLine("Aujourd'hui", "Aujourd'hui"),
-                TaskLine("Demain", "Demain"),
-                TaskLine("Plus tard", "20 déc."),
-                TaskLine("Sans échéance", null),
+                TaskLine("late", "En retard", "En retard"),
+                TaskLine("today", "Aujourd'hui", "Aujourd'hui"),
+                TaskLine("tomorrow", "Demain", "Demain"),
+                TaskLine("later", "Plus tard", "20 déc."),
+                TaskLine("none", "Sans échéance", null),
             ),
             state.lines
         )
         val single = tasksWidgetState(snapshot(tasks = listOf(task("a", "Seule"))), now)
-        assertEquals("tâche à faire", single.countLabel)
+        assertEquals("1 restante", single.subtitle)
         assertEquals(0, tasksWidgetState(snapshot(), now).count)
-        assertEquals("tâche à faire", tasksWidgetState(snapshot(), now).countLabel)
+        assertEquals(ALL_TASKS_DONE, tasksWidgetState(snapshot(), now).subtitle)
     }
 
     // --- Fusion ----------------------------------------------------------------------------
@@ -209,6 +219,7 @@ class WidgetModelTest {
     fun combinedTasksAndJournalLines() {
         val now = local(2026, 12, 3, 10, 0)
         val empty = combinedWidgetState(snapshot(), now)
+        assertEquals("Jeudi 3 décembre", empty.dateLabel)
         assertEquals("✅ Tout est fait", empty.tasksLine)
         assertNull(empty.journalLine)
 

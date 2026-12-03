@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,7 +18,9 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.Image
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
@@ -28,9 +31,16 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.color.ColorProviders
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.RowScope
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.material3.ColorProviders as materialColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -143,18 +153,68 @@ private fun WidgetTheme(themeSeed: Int?, content: @Composable () -> Unit) {
     GlanceTheme(colors = colors, content = content)
 }
 
-/** Fond de tuile : conteneur primaire, coins arrondis du système (Android 12+) ou 24dp avant. */
-@Composable
+/**
+ * Fond de tuile : dégradé du fond neutre vers une teinte de l'accent
+ * (R.drawable.widget_background, clair / sombre selon le mode nuit), grands
+ * coins arrondis (rayon du système à partir d'Android 12, 24dp avant).
+ */
 internal fun tileModifier(): GlanceModifier {
-    val base = GlanceModifier.fillMaxSize().appWidgetBackground()
+    val base = GlanceModifier.fillMaxSize().appWidgetBackground().background(ImageProvider(R.drawable.widget_background))
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        base.background(GlanceTheme.colors.primaryContainer)
-            .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+        base.cornerRadius(android.R.dimen.system_app_widget_background_radius)
     } else {
-        base.background(
-            ImageProvider(R.drawable.widget_tile),
-            colorFilter = ColorFilter.tint(GlanceTheme.colors.primaryContainer)
+        base
+    }
+}
+
+/** Marge intérieure des tuiles (comme le widget de Mago). */
+internal val TILE_PADDING = 14.dp
+
+/** Bouton rond « ouvrir Orbit » : fond primaryContainer, coins de 20dp (disque de 40dp). */
+@Composable
+internal fun OpenAppButton(size: Dp = OPEN_BUTTON_SIZE) {
+    val context = LocalContext.current
+    Box(
+        modifier = GlanceModifier.size(size)
+            .background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(GlanceTheme.colors.primaryContainer))
+            .clickable(actionStartActivity(openAppIntent(context))),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.widget_ic_open),
+            contentDescription = "Ouvrir Orbit",
+            colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer),
+            modifier = GlanceModifier.size(size / 2)
         )
+    }
+}
+
+internal val OPEN_BUTTON_SIZE = 40.dp
+
+/**
+ * En-tête commun : titre en gras, sous-titre discret (« 2 restantes »,
+ * « 3 aujourd'hui »), boutons éventuels ([actions]) puis bouton rond
+ * d'ouverture. [onTitle] : action du toucher sur le titre (appli par défaut).
+ */
+@Composable
+internal fun WidgetHeader(
+    title: String,
+    subtitle: String?,
+    fontScale: Float,
+    onTitle: Action? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val context = LocalContext.current
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = GlanceModifier.defaultWeight().clickable(onTitle ?: actionStartActivity(openAppIntent(context)))) {
+            Text(title, style = textStyle(scaled(16f, fontScale), bold = true), maxLines = 1)
+            if (subtitle != null) {
+                Text(subtitle, style = textStyle(scaled(12f, fontScale), color = GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
+            }
+        }
+        actions()
+        Spacer(GlanceModifier.width(6.dp))
+        OpenAppButton()
     }
 }
 
@@ -166,7 +226,7 @@ internal fun scaled(baseSp: Float, scale: Float): TextUnit = (baseSp * scale).sp
 @Composable
 internal fun textStyle(
     size: TextUnit,
-    color: ColorProvider = GlanceTheme.colors.onPrimaryContainer,
+    color: ColorProvider = GlanceTheme.colors.onSurface,
     bold: Boolean = false,
     align: TextAlign = TextAlign.Start,
 ): TextStyle = TextStyle(
@@ -192,15 +252,19 @@ internal fun MessageContent(message: String) {
     val context = LocalContext.current
     val tall = LocalSize.current.height >= 70.dp
     Column(
-        modifier = tileModifier().padding(horizontal = 12.dp, vertical = 6.dp)
+        modifier = tileModifier().padding(horizontal = TILE_PADDING, vertical = 6.dp)
             .clickable(actionStartActivity(openAppIntent(context))),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (tall) {
-            Text("Orbit", style = textStyle(14.sp, bold = true, align = TextAlign.Center), maxLines = 1)
+            Text("Orbit", style = textStyle(16.sp, bold = true, align = TextAlign.Center), maxLines = 1)
         }
-        Text(message, style = textStyle(12.sp, align = TextAlign.Center), maxLines = if (tall) 3 else 2)
+        Text(
+            message,
+            style = textStyle(13.sp, color = GlanceTheme.colors.onSurfaceVariant, align = TextAlign.Center),
+            maxLines = if (tall) 3 else 2
+        )
     }
 }
 

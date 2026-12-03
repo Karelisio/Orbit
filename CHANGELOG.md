@@ -10,7 +10,8 @@ la vide.
 - Orbit 2.0 : l'appli est entièrement réécrite, plus fluide et plus rapide, avec les couleurs du fond d'écran (Material You) et de nouvelles animations.
 - Rien à refaire après la mise à jour : l'espace, le lien Wenn et les widgets déjà posés sont repris automatiquement.
 - Nouvel accueil à la première installation et nouvelle page Réglages → Autorisations : notifications, alarmes exactes, installation des mises à jour, batterie sans restriction. À vérifier une fois après la mise à jour, surtout sur Honor, pour que les rappels sonnent.
-- Widgets redessinés : Calendrier, Tâches, Fusion et Journal suivent le thème et se mettent à jour même appli fermée.
+- Widgets redessinés : fond en dégradé aux couleurs du thème (clair ou sombre), en-tête avec un résumé (« 2 restantes », « 3 aujourd'hui ») et un bouton rond pour ouvrir Orbit. Les tâches se cochent directement depuis le widget Tâches. Calendrier, Tâches, Fusion et Journal se mettent à jour même appli fermée.
+- Calendrier : la petite pastille des tâches à faire, au-dessus du numéro du jour, prend la couleur de la personne concernée (gris pour « Ensemble »).
 - Rappels plus fiables : ils sonnent à l'heure, appli fermée comme après un redémarrage du téléphone.
 
 ## v1.1.1 — 2026-12-02

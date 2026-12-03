@@ -29,6 +29,8 @@ class OrbitApp : Application() {
         }
         container.syncTriggers.start(ProcessLifecycleOwner.get())
         container.startPeriodicSync()
+        // Espace (membres) relu s'il manque : l'option « Partenaire » en dépend.
+        container.refreshSpaceWhenMissing()
         // Jeton FCM envoyé au Worker si besoin (démarrage appairé, puis à chaque appairage).
         container.pushTokens.start()
         // Résumé du cycle relu à chaque passage au premier plan (le push "cycle" relit aussi).

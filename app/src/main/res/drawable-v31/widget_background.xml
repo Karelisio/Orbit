@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond des widgets, Android 12+ : même dégradé, rayon des widgets du
+     système, couleurs dynamiques (values-v31/ en clair, values-night-v31/ en
+     sombre). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:endColor="@color/widget_gradient_accent"
+        android:startColor="@color/widget_gradient_neutral"
+        android:type="linear" />
+    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
+</shape>

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aperçus de widgets, Android 12+ en sombre (qualificatif combiné obligatoire). -->
+<!-- Widgets, Android 12+ en sombre (qualificatif combiné obligatoire) : du
+     fond sombre vers une teinte profonde de l'accent dynamique. -->
 <resources>
-    <color name="widget_preview_container">@android:color/system_accent1_700</color>
+    <color name="widget_gradient_neutral">@android:color/system_neutral1_900</color>
+    <color name="widget_gradient_accent">@android:color/system_accent1_700</color>
     <color name="widget_preview_on_container">@android:color/system_accent1_100</color>
     <color name="widget_preview_variant">@android:color/system_neutral2_200</color>
 </resources>

@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.karelisio.orbit.ui.assigneeOptions
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -86,15 +87,19 @@ fun <T> ChoiceGroup(options: List<Pair<String, T>>, selected: T, onSelect: (T) -
     }
 }
 
-/** Ensemble / Moi / Mon/ma partenaire (assignation d'un événement ou d'une tâche). */
+/** Ensemble / Moi / Partenaire (assignation d'un événement ou d'une tâche). */
 @Composable
-fun AssigneeGroup(assignedTo: String?, memberId: String?, partnerId: String?, onSelect: (String?) -> Unit) {
-    val options = buildList {
-        add("Ensemble" to null)
-        if (memberId != null) add("Moi" to memberId)
-        if (partnerId != null) add("Mon/ma partenaire" to partnerId)
+fun AssigneeGroup(
+    assignedTo: String?,
+    memberId: String?,
+    partnerId: String?,
+    partnerHint: String?,
+    onSelect: (String?) -> Unit
+) {
+    ChoiceGroup(options = assigneeOptions(memberId, partnerId), selected = assignedTo, onSelect = onSelect)
+    partnerHint?.let { hint ->
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    ChoiceGroup(options = options, selected = assignedTo, onSelect = onSelect)
 }
 
 /**

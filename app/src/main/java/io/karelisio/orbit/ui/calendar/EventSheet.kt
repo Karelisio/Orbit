@@ -88,6 +88,7 @@ fun EventSheet(
     categories: List<OrbitEventCategory>,
     memberId: String?,
     partnerId: String?,
+    partnerHint: String?,
     onChange: ((EventForm) -> EventForm) -> Unit,
     onSave: () -> Unit,
     onAskDelete: (Boolean) -> Unit,
@@ -165,6 +166,7 @@ fun EventSheet(
                 assignedTo = form.assignedTo,
                 memberId = memberId,
                 partnerId = partnerId,
+                partnerHint = partnerHint,
                 onSelect = { id -> onChange { it.copy(assignedTo = id) } }
             )
 

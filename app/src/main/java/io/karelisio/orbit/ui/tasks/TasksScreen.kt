@@ -138,6 +138,7 @@ fun TasksScreen() {
             state = current,
             memberId = state.memberId,
             partnerId = state.partnerId,
+            partnerHint = state.partnerHint,
             onChange = viewModel::updateForm,
             onSave = viewModel::save,
             onAskDelete = viewModel::askDelete,

@@ -109,6 +109,10 @@ import kotlinx.coroutines.launch
 /** Couleur des pastilles de règles (même rouge que la catégorie « Anniversaire » par défaut). */
 private const val PERIOD_COLOR = "#b3261e"
 
+/** Pastilles « tâche » affichées au plus par case (comme l'ancienne appli). */
+private const val MAX_TASK_DOTS = 3
+private val TASK_DOT_SIZE = 5.dp
+
 private val MONTH_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
 private val DAY_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -232,6 +236,7 @@ fun CalendarScreen(initialDate: String?) {
             categories = state.categories,
             memberId = state.memberId,
             partnerId = state.partnerId,
+            partnerHint = state.partnerHint,
             onChange = viewModel::updateForm,
             onSave = viewModel::save,
             onAskDelete = viewModel::askDelete,
@@ -280,7 +285,7 @@ private fun DaySection(
                     }
                 }
             }
-            val dayTasks = state.tasksByDay[shown.toString()].orEmpty()
+            val dayTasks = state.tasksByDay[shown].orEmpty()
             // Dernière tâche du jour cochée : la section entière se replie avec elle.
             AnimatedVisibility(
                 visible = dayTasks.any { !it.leaving },
@@ -406,7 +411,7 @@ private fun MonthGrid(
                         isToday = day == today,
                         isSelected = day == selected,
                         events = eventsByDay[day].orEmpty(),
-                        taskCount = state.tasksByDay[day.toString()]?.size ?: 0,
+                        taskDots = state.taskDotsByDay[day].orEmpty(),
                         period = when (day) {
                             in period.recorded -> PeriodMark.RECORDED
                             in period.predicted -> PeriodMark.PREDICTED
@@ -433,7 +438,7 @@ private fun DayCell(
     isToday: Boolean,
     isSelected: Boolean,
     events: List<CalendarEventUi>,
-    taskCount: Int,
+    taskDots: List<String>,
     period: PeriodMark?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -443,7 +448,7 @@ private fun DayCell(
     val description = buildString {
         append(DAY_TITLE.format(day))
         if (events.isNotEmpty()) append(", ${events.size} événement${if (events.size > 1) "s" else ""}")
-        if (taskCount > 0) append(", $taskCount tâche${if (taskCount > 1) "s" else ""}")
+        if (taskDots.isNotEmpty()) append(", ${taskDots.size} tâche${if (taskDots.size > 1) "s" else ""}")
         if (period == PeriodMark.RECORDED) append(", règles")
         if (period == PeriodMark.PREDICTED) append(", règles prévues")
     }
@@ -459,9 +464,14 @@ private fun DayCell(
             .alpha(if (inMonth) 1f else 0.4f),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Points « tâche » au-dessus du numéro (comme le web).
-        Row(Modifier.height(TASK_DOTS_HEIGHT).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(taskCount.coerceAtMost(3)) { Dot(scheme.primary, size = 4.dp) }
+        // Pastilles « tâche » au-dessus du numéro (comme l'ancienne appli), à la
+        // couleur de la personne assignée, gris neutre pour « Ensemble ».
+        Row(
+            Modifier.height(TASK_DOTS_HEIGHT).padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            taskDots.take(MAX_TASK_DOTS).forEach { hex -> Dot(rememberPersonColors(hex).accent, size = TASK_DOT_SIZE) }
         }
         // Le fond du jour sélectionné est la forme qui glisse (voir SelectionIndicator) ;
         // la couleur du numéro suit son arrivée.

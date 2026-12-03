@@ -36,7 +36,7 @@ import io.karelisio.orbit.ui.theme.travelFraction
 internal val SELECTION_SIZE: Dp = 34.dp
 
 /** Hauteur de la rangée de points « tâche » au-dessus du numéro, dans chaque case. */
-internal val TASK_DOTS_HEIGHT: Dp = 6.dp
+internal val TASK_DOTS_HEIGHT: Dp = 8.dp
 
 /** Hauteur d'une case du mois. */
 internal val DAY_CELL_HEIGHT: Dp = 56.dp

@@ -35,6 +35,7 @@ import io.karelisio.orbit.widget.OrbitWidgets
 import io.karelisio.orbit.widget.WidgetUpdater
 import io.karelisio.orbit.widget.widgetSnapshots
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -238,6 +239,30 @@ class AppContainer(context: Context) {
         appScope.launch {
             sessionStore.session.map { it != null }.distinctUntilChanged().collect { paired ->
                 if (paired) syncScheduler.schedulePeriodic()
+            }
+        }
+    }
+
+    /**
+     * Espace manquant alors que le téléphone est relié (reprise de la 1.1.x,
+     * données effacées, sync en échec) : relu tout de suite (`GET /me`) au
+     * lancement et à chaque appairage, sans attendre une sync réussie. Sans
+     * lui, l'autre membre est inconnu (« Pour qui », couleurs, budget).
+     * Hors ligne : nouvel essai à la prochaine sync (qui renvoie l'espace).
+     */
+    fun refreshSpaceWhenMissing() {
+        appScope.launch {
+            sessionStore.session.map { it?.token }.distinctUntilChanged().collect { token ->
+                if (token == null || spaceStore.space.value != null) return@collect
+                try {
+                    val space = apiClient.me()
+                    // Réponse d'une session déjà quittée : ignorée.
+                    if (sessionStore.session.value?.token == token) applySpace(space)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lecture de l'espace impossible", e)
+                }
             }
         }
     }

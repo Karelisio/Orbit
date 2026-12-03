@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aperçus de widgets, Android 12+ en clair : mêmes tons que les rôles
-     Material 3 dynamiques des widgets (primaryContainer, onPrimaryContainer…). -->
+<!-- Widgets, Android 12+ en clair : fond neutre vers une teinte claire de
+     l'accent dynamique ; texte des aperçus aux tons des rôles Material 3. -->
 <resources>
-    <color name="widget_preview_container">@android:color/system_accent1_100</color>
+    <color name="widget_gradient_neutral">@android:color/system_neutral1_10</color>
+    <color name="widget_gradient_accent">@android:color/system_accent1_100</color>
     <color name="widget_preview_on_container">@android:color/system_accent1_900</color>
     <color name="widget_preview_variant">@android:color/system_neutral2_700</color>
 </resources>

@@ -6,6 +6,7 @@ import io.karelisio.orbit.data.model.OrbitTask
 import io.karelisio.orbit.data.prefs.SpaceStore
 import io.karelisio.orbit.logic.eventDisplayColor
 import io.karelisio.orbit.ui.OrbitScreenViewModel
+import io.karelisio.orbit.ui.missingPartnerHint
 import io.karelisio.orbit.ui.userMessage
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ data class TasksUiState(
     val done: List<TaskUi> = emptyList(),
     val memberId: String? = null,
     val partnerId: String? = null,
+    /** Espace sans partenaire : explication sous « Pour qui ». */
+    val partnerHint: String? = null,
 )
 
 /** TaskSheet ouverte : tâche modifiée (null = nouvelle), saisie et état. */
@@ -81,7 +84,8 @@ class TasksViewModel(container: AppContainer) : OrbitScreenViewModel() {
             pending = lists.pending.map(::ui),
             done = lists.done.map(::ui),
             memberId = memberId,
-            partnerId = SpaceStore.partnerOf(space, memberId)
+            partnerId = SpaceStore.partnerOf(space, memberId),
+            partnerHint = missingPartnerHint(space)
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
 

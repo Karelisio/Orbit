@@ -113,8 +113,12 @@ data class CalendarWidgetState(
     val month: YearMonth,
     /** « Décembre 2026 ». */
     val monthLabel: String,
-    /** « Aujourd'hui : Mercredi 2 décembre », toujours le jour réel. */
-    val todayLabel: String,
+    /**
+     * Sous-titre de l'en-tête : « 3 aujourd'hui » / « Rien aujourd'hui »
+     * (événements et tâches à faire du jour réel) sur le mois courant,
+     * « Revenir à aujourd'hui » sur un autre mois.
+     */
+    val subtitle: String,
     val isCurrentMonth: Boolean,
     /** Semaines du lundi au dimanche ; null hors du mois (case vide). */
     val weeks: List<List<CalendarDay?>>,
@@ -130,6 +134,9 @@ private const val FALLBACK_CHIP_COLOR = 0xFF7D5260.toInt()
 
 private val MONTH_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
 private val TODAY_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+
+/** Sous-titre du calendrier sur un autre mois que le mois courant (le toucher y ramène). */
+const val BACK_TO_TODAY = "Revenir à aujourd'hui"
 
 private fun String.capitalized(): String = replaceFirstChar { it.titlecase(Locale.FRENCH) }
 
@@ -194,29 +201,38 @@ fun calendarWidgetState(data: WidgetSnapshot, month: YearMonth, now: ZonedDateTi
             )
         }
     }
+    val isCurrentMonth = month == YearMonth.from(today)
+    val subtitle = if (isCurrentMonth) {
+        val todayCount = timed.count { (_, timing) -> eventOccursOnDay(timing, today, now.zone) } +
+            data.tasks.count { !it.done && it.dueDate == today.toString() }
+        if (todayCount == 0) "Rien aujourd'hui" else "$todayCount aujourd'hui"
+    } else {
+        BACK_TO_TODAY
+    }
     return CalendarWidgetState(
         month = month,
         monthLabel = MONTH_LABEL.format(month).capitalized(),
-        todayLabel = "Aujourd'hui : " + TODAY_LABEL.format(today).capitalized(),
-        isCurrentMonth = month == YearMonth.from(today),
+        subtitle = subtitle,
+        isCurrentMonth = isCurrentMonth,
         weeks = weeks
     )
 }
 
 // --- Tâches ---------------------------------------------------------------------
 
-data class TaskLine(val title: String, val due: String?)
+/** Tâche en attente du widget : [id] pour la cocher depuis l'écran d'accueil. */
+data class TaskLine(val id: String, val title: String, val due: String?)
 
 data class TasksWidgetState(
     val count: Int,
-    /** « tâche à faire » / « tâches à faire ». */
-    val countLabel: String,
+    /** « 2 restantes », « 1 restante », « Tout est fait ✨ ». */
+    val subtitle: String,
     /** Tâches en attente, dans l'ordre de la liste de l'appli. */
     val lines: List<TaskLine>,
 )
 
-/** Tâches listées au plus (tuile agrandie). */
-const val MAX_TASK_LINES = 5
+/** Tâches listées au plus (liste déroulante de la tuile). */
+const val MAX_TASK_LINES = 20
 
 /** Message quand tout est fait. */
 const val ALL_TASKS_DONE = "Tout est fait ✨"
@@ -239,14 +255,19 @@ fun tasksWidgetState(data: WidgetSnapshot, now: ZonedDateTime): TasksWidgetState
     val today = now.toLocalDate()
     return TasksWidgetState(
         count = pending.size,
-        countLabel = tasksToDoLabel(pending.size),
-        lines = pending.take(MAX_TASK_LINES).map { TaskLine(compactText(it.title, 60), taskDueLabel(it.dueDate, today)) }
+        subtitle = when (pending.size) {
+            0 -> ALL_TASKS_DONE
+            1 -> "1 restante"
+            else -> "${pending.size} restantes"
+        },
+        lines = pending.take(MAX_TASK_LINES).map { TaskLine(it.id, compactText(it.title, 60), taskDueLabel(it.dueDate, today)) }
     )
 }
 
 // --- Fusion -----------------------------------------------------------------------
 
-data class CombinedWidgetState(val eventLine: String, val tasksLine: String, val journalLine: String?)
+/** [dateLabel] : sous-titre de l'en-tête, « Jeudi 3 décembre ». */
+data class CombinedWidgetState(val dateLabel: String, val eventLine: String, val tasksLine: String, val journalLine: String?)
 
 /** Longueur gardée d'une note (tuile plus grande qu'une pastille), comme WidgetSync.tsx. */
 private const val JOURNAL_TEXT_LENGTH = 90
@@ -266,6 +287,7 @@ fun combinedWidgetState(data: WidgetSnapshot, now: ZonedDateTime): CombinedWidge
     val tasksLine = if (count == 0) "✅ Tout est fait" else "✅ $count ${tasksToDoLabel(count)}"
     val latest = sortJournal(data.journal).firstOrNull()
     return CombinedWidgetState(
+        dateLabel = TODAY_LABEL.format(now.toLocalDate()).capitalized(),
         eventLine = eventLine,
         tasksLine = tasksLine,
         journalLine = latest?.let { "📝 " + compactText(it.content, JOURNAL_TEXT_LENGTH) }

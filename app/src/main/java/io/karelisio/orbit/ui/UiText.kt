@@ -1,6 +1,7 @@
 package io.karelisio.orbit.ui
 
 import io.karelisio.orbit.data.api.ApiException
+import io.karelisio.orbit.data.api.SpaceInfo
 import io.karelisio.orbit.data.model.RefusedException
 import java.util.Locale
 
@@ -68,3 +69,27 @@ fun leaveMessage(owner: Boolean): String =
 const val DELETE_CONFIRMATION = "SUPPRIMER"
 
 fun isDeleteConfirmation(input: String): Boolean = input.trim().uppercase(Locale.ROOT) == DELETE_CONFIRMATION
+
+/** Nom de l'autre membre dans les choix (le Worker ne connaît pas encore de prénom). */
+const val PARTNER_LABEL = "Partenaire"
+
+/**
+ * Options de « Pour qui » : Ensemble (null), Moi, puis l'autre membre dès que
+ * l'espace en a un ([partnerId] = `SpaceStore.partnerOf`).
+ */
+fun assigneeOptions(memberId: String?, partnerId: String?): List<Pair<String, String?>> = buildList {
+    add("Ensemble" to null)
+    if (memberId != null) add("Moi" to memberId)
+    if (partnerId != null && partnerId != memberId) add(PARTNER_LABEL to partnerId)
+}
+
+/**
+ * Pourquoi l'option « Partenaire » manque : l'espace (déjà lu) n'a qu'un
+ * membre. Null s'il en a deux, ou tant qu'il n'est pas encore lu.
+ */
+fun missingPartnerHint(space: SpaceInfo?): String? =
+    if (space != null && (space.couple.ownerId == null || space.couple.partnerId == null)) {
+        "Ton/ta partenaire n’a pas encore rejoint cet espace : Réglages → « Lier mon/ma partenaire »."
+    } else {
+        null
+    }

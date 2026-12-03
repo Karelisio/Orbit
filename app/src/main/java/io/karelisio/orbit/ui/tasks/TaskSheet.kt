@@ -49,6 +49,7 @@ fun TaskSheet(
     state: TaskSheetState,
     memberId: String?,
     partnerId: String?,
+    partnerHint: String?,
     onChange: ((TaskForm) -> TaskForm) -> Unit,
     onSave: () -> Unit,
     onAskDelete: (Boolean) -> Unit,
@@ -96,6 +97,7 @@ fun TaskSheet(
                 assignedTo = form.assignedTo,
                 memberId = memberId,
                 partnerId = partnerId,
+                partnerHint = partnerHint,
                 onSelect = { id -> onChange { it.copy(assignedTo = id) } }
             )
 

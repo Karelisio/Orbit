@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.karelisio.orbit.logic.EXPENSE_CATEGORIES
+import io.karelisio.orbit.ui.PARTNER_LABEL
 import io.karelisio.orbit.ui.components.ChoiceGroup
 import io.karelisio.orbit.ui.components.ConfirmDialog
 import io.karelisio.orbit.ui.components.DateField
@@ -108,7 +109,7 @@ fun ExpenseSheet(
             SectionTitle("Payé par")
             val payers = buildList {
                 if (memberId != null) add("Moi" to memberId)
-                if (partnerId != null) add("Mon/ma partenaire" to partnerId)
+                if (partnerId != null) add(PARTNER_LABEL to partnerId)
             }
             ChoiceGroup(options = payers, selected = form.paidBy, onSelect = { id -> onChange { it.copy(paidBy = id) } })
 

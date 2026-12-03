@@ -9,6 +9,7 @@ import io.karelisio.orbit.data.model.OrbitTask
 import io.karelisio.orbit.data.model.timing
 import io.karelisio.orbit.data.prefs.SpaceStore
 import io.karelisio.orbit.logic.EventTiming
+import io.karelisio.orbit.logic.FALLBACK_EVENT_COLOR
 import io.karelisio.orbit.logic.WennSummary
 import io.karelisio.orbit.logic.eventDisplayColor
 import io.karelisio.orbit.logic.eventTimeRange
@@ -17,6 +18,7 @@ import io.karelisio.orbit.ui.OrbitScreenViewModel
 import io.karelisio.orbit.ui.tasks.TaskRowUi
 import io.karelisio.orbit.ui.tasks.TaskSettler
 import io.karelisio.orbit.ui.tasks.pendingTaskRows
+import io.karelisio.orbit.ui.missingPartnerHint
 import io.karelisio.orbit.ui.userMessage
 import java.time.LocalDate
 import kotlinx.coroutines.channels.Channel
@@ -44,14 +46,38 @@ data class CalendarEventUi(
 data class CalendarUiState(
     val loaded: Boolean = false,
     val events: List<CalendarEventUi> = emptyList(),
-    /** Tâches en attente avec échéance, par date « aaaa-mm-jj ». */
-    val tasksByDay: Map<String, List<TaskRowUi>> = emptyMap(),
+    /** Tâches en attente avec échéance, par jour d'échéance. */
+    val tasksByDay: Map<LocalDate, List<TaskRowUi>> = emptyMap(),
+    /** Pastilles « tâche » au-dessus du numéro : couleur « #rrggbb » de chaque tâche non faite du jour. */
+    val taskDotsByDay: Map<LocalDate, List<String>> = emptyMap(),
     val summary: WennSummary? = null,
     val showPeriod: Boolean = true,
     val categories: List<OrbitEventCategory> = emptyList(),
     val memberId: String? = null,
     val partnerId: String? = null,
+    /** Espace sans partenaire : explication sous « Pour qui ». */
+    val partnerHint: String? = null,
 )
+
+/** Échéance « aaaa-mm-jj » en date locale (jamais un instant UTC) ; null si absente ou illisible. */
+private fun dueDay(row: TaskRowUi): LocalDate? =
+    row.task.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+/** Tâches en attente (retenues comprises) groupées par jour d'échéance. */
+fun tasksByDueDay(rows: List<TaskRowUi>): Map<LocalDate, List<TaskRowUi>> =
+    rows.mapNotNull { row -> dueDay(row)?.let { it to row } }.groupBy({ it.first }, { it.second })
+
+/**
+ * Pastilles « tâche » du calendrier : pour chaque jour d'échéance, la couleur
+ * de chaque tâche non faite (coche en cours exclue) — celle de la personne
+ * assignée, gris neutre ([FALLBACK_EVENT_COLOR]) pour « Ensemble ».
+ */
+fun taskDotColorsByDay(rows: List<TaskRowUi>, ownerId: String?, partnerId: String?): Map<LocalDate, List<String>> =
+    rows.filter { !it.checked && !it.task.done }
+        .mapNotNull { row ->
+            dueDay(row)?.let { it to eventDisplayColor(row.task.assignedTo, FALLBACK_EVENT_COLOR, ownerId, partnerId) }
+        }
+        .groupBy({ it.first }, { it.second })
 
 /** EventSheet ouverte : événement modifié (null = nouveau), saisie et état. */
 data class EventSheetState(
@@ -116,12 +142,14 @@ class CalendarViewModel(private val container: AppContainer) : OrbitScreenViewMo
                     timeRange = eventTimeRange(timing.startsAt, parseTimestamp(event.endsAt), event.allDay)
                 )
             },
-            tasksByDay = tasks.filter { it.task.dueDate != null }.groupBy { it.task.dueDate!! },
+            tasksByDay = tasksByDueDay(tasks),
+            taskDotsByDay = taskDotColorsByDay(tasks, ownerId, partnerId),
             summary = ctx.summary,
             showPeriod = ctx.showPeriod,
             categories = categories,
             memberId = ctx.memberId,
-            partnerId = SpaceStore.partnerOf(ctx.space, ctx.memberId)
+            partnerId = SpaceStore.partnerOf(ctx.space, ctx.memberId),
+            partnerHint = missingPartnerHint(ctx.space)
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
