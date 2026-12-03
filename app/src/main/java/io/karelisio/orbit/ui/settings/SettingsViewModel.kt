@@ -81,21 +81,6 @@ class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewMo
     private val _leaving = MutableStateFlow(false)
     val leaving: StateFlow<Boolean> = _leaving.asStateFlow()
 
-    init {
-        // Nom, « ensemble depuis » et partenaire à jour (silencieux hors ligne : l'espace gardé suffit).
-        viewModelScope.launch {
-            try {
-                repository.refreshSpace()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Hors ligne : on garde l'espace en cache.
-            }
-        }
-        loadThemeImage()
-        loadCrash()
-    }
-
     fun rename(name: String) {
         if (_spaceBusy.value) return
         _spaceBusy.value = true
@@ -329,4 +314,23 @@ class SettingsViewModel(private val container: AppContainer) : OrbitScreenViewMo
 
     /** Rouvre la feuille de la mise à jour connue (même remise à plus tard). */
     fun showUpdate() = updates.showPrompt()
+
+    // En DERNIER : les propriétés sont initialisées dans l'ordre du fichier.
+    // Placé plus haut, ce bloc lançait loadThemeImage()/loadCrash() avant que
+    // `_themeImage`, `_crash` et `crashLog` existent (null) : NullPointerException
+    // à l'ouverture des Réglages, appli fermée.
+    init {
+        // Nom, « ensemble depuis » et partenaire à jour (silencieux hors ligne : l'espace gardé suffit).
+        viewModelScope.launch {
+            try {
+                repository.refreshSpace()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Hors ligne : on garde l'espace en cache.
+            }
+        }
+        loadThemeImage()
+        loadCrash()
+    }
 }
